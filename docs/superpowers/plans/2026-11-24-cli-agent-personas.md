@@ -10,6 +10,22 @@
 
 **Spec:** [`docs/superpowers/specs/2026-11-24-grokbot-avatars-cli-personas-design.md`](../specs/2026-11-24-grokbot-avatars-cli-personas-design.md) — Part 2 only ("CLI-agent personas"). Part 1 (avatars) is covered by [`2026-11-24-persona-avatars.md`](2026-11-24-persona-avatars.md) and is a soft prerequisite: Task 8 here extends the avatar rail's click handler that plan builds. If Part 1 hasn't merged yet, Task 8 falls back to extending the current `personaSel` dropdown handler instead — functionally equivalent, just a different DOM hook.
 
+## Status
+
+| Task | Status |
+| --- | --- |
+| 1. Provider-layer types | todo |
+| 2. claude_code ChatProvider | todo |
+| 3. codex ChatProvider | todo |
+| 4. Factory wiring, startup PATH check, tools: hard-error | todo |
+| 5. Store schema | todo |
+| 6. chat orchestration self-executing branch | todo |
+| 7. appapi wiring | todo |
+| 8. Frontend workspace prompt | todo |
+| 9. Example config, smoke checklist | todo |
+
+(todo / in-progress / reviewed / committed — updated immediately after each task so an interrupted session can resume from this table alone. Detailed state also lives in the SDD ledger at `.superpowers/sdd/2026-11-24-cli-agent-personas/progress.md`.)
+
 ## Global Constraints
 
 - Permissions are fully unrestricted (`--dangerously-skip-permissions` / Codex's full-auto equivalent) — no approval gate, no sandbox enforced by Starshp (spec Part 2 §Permissions). **This is a real security tradeoff**: a CLI persona can act anywhere the OS user running Starshp can, not just inside the picked workspace.
