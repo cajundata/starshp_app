@@ -519,6 +519,8 @@ async function openConversation(id: string) {
   const c = convs.find(x => x.id === id)
   if (c && c.pinnedPersona && cachedPersonas.some(p => p.id === c.pinnedPersona)) {
     pinnedPersonaId = c.pinnedPersona
+  } else {
+    pinnedPersonaId = cachedPersonas[0]?.id || ''
   }
   activeConvWorkspacePath = c?.workspacePath || ''
   renderPersonaRail()
