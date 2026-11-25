@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -348,5 +349,37 @@ func TestOutputsImage(t *testing.T) {
 	}
 	if (ModelInfo{}).OutputsImage() {
 		t.Fatal("empty modalities must not report image output")
+	}
+}
+
+func TestLoadRegistryAcceptsClaudeCodeAndCodexProviders(t *testing.T) {
+	p := writeRegistry(t, `models:
+  - display: Claude Code
+    id: claude-opus-4-7
+    provider: claude_code
+  - display: Codex
+    id: gpt-5.4
+    provider: codex
+`)
+	reg, err := LoadRegistry(p)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(reg.Models) != 2 {
+		t.Fatalf("want 2 models, got %d", len(reg.Models))
+	}
+}
+
+func TestLoadRegistryRejectsBaseURLOnClaudeCodeAndCodex(t *testing.T) {
+	for _, provider := range []string{"claude_code", "codex"} {
+		p := writeRegistry(t, fmt.Sprintf(`models:
+  - display: X
+    id: x
+    provider: %s
+    base_url: http://localhost:1
+`, provider))
+		if _, err := LoadRegistry(p); err == nil {
+			t.Errorf("provider %s: base_url accepted, want rejection", provider)
+		}
 	}
 }

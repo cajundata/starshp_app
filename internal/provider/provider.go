@@ -75,6 +75,13 @@ type ToolCall struct {
 	Name     string
 	Input    json.RawMessage
 	Metadata json.RawMessage // provider-specific opaque payload persisted to the event log and replayed to the same provider; gemini stores its thought signature here
+	// Output and IsError are populated only by a SelfExecutingProvider
+	// (claude_code, codex), whose own runtime already ran the action before
+	// this delta reached Starshp. runLoop uses them directly instead of
+	// dispatching through the tool registry. Empty/false for every other
+	// provider.
+	Output  string
+	IsError bool
 }
 
 // ImageBlob is one generated image emitted mid-stream by an image-capable
@@ -105,4 +112,13 @@ type Delta struct {
 
 type ChatProvider interface {
 	Stream(ctx context.Context, req ChatRequest) (<-chan Delta, error)
+}
+
+// SelfExecutingProvider is implemented by a ChatProvider whose own runtime
+// executes tool calls (file edits, shell commands) before the delta ever
+// reaches Starshp — claude_code and codex. internal/chat's orchestration
+// loop checks for this via a type assertion instead of routing the
+// provider's ToolCall deltas through the tool registry.
+type SelfExecutingProvider interface {
+	SelfExecutesTools() bool
 }

@@ -71,6 +71,13 @@ func LoadRegistry(path string) (Registry, error) {
 			if m.APIKeyEnv != "" {
 				return Registry{}, fmt.Errorf("model %s: api_key_env is not allowed for provider gemini (set GEMINI_API_KEY)", m.ID)
 			}
+		case "claude_code", "codex":
+			if m.BaseURL != "" {
+				return Registry{}, fmt.Errorf("model %s: base_url is not allowed for provider %s", m.ID, m.Provider)
+			}
+			if m.APIKeyEnv != "" {
+				return Registry{}, fmt.Errorf("model %s: api_key_env is not allowed for provider %s (the CLI manages its own auth)", m.ID, m.Provider)
+			}
 		}
 		if m.ReasoningEffort != "" && m.Provider != "openai" && m.Provider != "openai_compat" {
 			return Registry{}, fmt.Errorf("model %s: reasoning_effort is not allowed for provider %s", m.ID, m.Provider)
