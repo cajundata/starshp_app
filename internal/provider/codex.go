@@ -54,7 +54,7 @@ func (p *codexProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Del
 		args = append(args, "--resume", id)
 	}
 	args = append(args, prompt)
-	lines, err := p.runner.Run(ctx, args, "", p.opts.WorkspaceDir)
+	lines, done, err := p.runner.Run(ctx, args, "", p.opts.WorkspaceDir)
 	if err != nil {
 		return nil, err
 	}
@@ -62,10 +62,11 @@ func (p *codexProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Del
 	go func() {
 		defer close(out)
 		pending := map[string]string{} // tool_use id -> name, for pairing a later tool_result line
+		sawResult := false
 		for raw := range lines {
 			var l codexLine
 			if err := json.Unmarshal([]byte(raw), &l); err != nil {
-				out <- Delta{Err: fmt.Errorf("codex: malformed stream-json line %q: %w", raw, err)}
+				out <- Delta{Done: true, Err: fmt.Errorf("codex: malformed stream-json line %q: %w", raw, err)}
 				// Drain remaining lines so the subprocess producer goroutine can finish
 				// and cmd.Wait() runs, ensuring the subprocess is properly reaped.
 				go func() {
@@ -99,12 +100,25 @@ func (p *codexProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Del
 					}}
 				}
 			case "result":
+				sawResult = true
 				reason := "end_turn"
 				if l.Subtype != "success" {
 					reason = "error"
 				}
 				out <- Delta{Done: true, StopReason: reason}
 			}
+		}
+		// stdout is drained; the runner now reports how the process actually
+		// ended. A non-zero exit (not logged in, bad model, missing binary) or
+		// a cancellation must become a Delta.Err — otherwise chat.runLoop sees
+		// no error and no stop reason and records a successful empty turn,
+		// hiding the CLI's own failure message entirely.
+		if rErr := awaitCLIExit(done); rErr != nil {
+			out <- Delta{Done: true, Err: fmt.Errorf("codex: %w", rErr)}
+			return
+		}
+		if !sawResult {
+			out <- Delta{Done: true, Err: fmt.Errorf("codex: stream ended without a terminal result event")}
 		}
 	}()
 	return out, nil

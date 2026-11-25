@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -10,21 +11,29 @@ import (
 
 // fakeRunner lets tests supply canned NDJSON instead of spawning a real
 // claude process. See Step 3 for the cliRunner interface it implements.
+// done is the terminal value the fake reports after its lines are consumed:
+// nil models a clean exit 0, non-nil models a failed/cancelled subprocess.
 type fakeRunner struct {
-	lines   []string
-	gotArgs []string
-	gotDir  string
+	lines    []string
+	done     error
+	gotArgs  []string
+	gotDir   string
+	gotStdin string
 }
 
-func (f *fakeRunner) Run(ctx context.Context, args []string, stdin string, dir string) (<-chan string, error) {
+func (f *fakeRunner) Run(ctx context.Context, args []string, stdin string, dir string) (<-chan string, <-chan error, error) {
 	f.gotArgs = args
 	f.gotDir = dir
+	f.gotStdin = stdin
 	ch := make(chan string, len(f.lines))
 	for _, l := range f.lines {
 		ch <- l
 	}
 	close(ch)
-	return ch, nil
+	done := make(chan error, 1)
+	done <- f.done
+	close(done)
+	return ch, done, nil
 }
 
 type fakeSessions struct {
@@ -137,6 +146,33 @@ func TestClaudeCodeStreamSurfacesMalformedLineAsError(t *testing.T) {
 	}
 }
 
+// Review Focus (C1/C2): a stream that ends without the CLI ever emitting a
+// terminal "result" line must surface an error, not fall through runLoop's
+// completeRunSuccess path and persist a successful empty turn.
+func TestClaudeCodeMissingTerminalResultIsAnError(t *testing.T) {
+	r := &fakeRunner{lines: []string{
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"partial"}]}}`,
+	}}
+	p := newClaudeCodeWithRunner("m", CLIOptions{
+		Sessions:       &fakeSessions{},
+		ConversationID: "c",
+		PersonaID:      "p",
+	}, r)
+	ch, _ := p.Stream(context.Background(), ChatRequest{Events: []Event{{Kind: "user_message", Text: "hi"}}})
+	var gotErr error
+	for d := range ch {
+		if d.Err != nil {
+			gotErr = d.Err
+		}
+	}
+	if gotErr == nil {
+		t.Fatal("stream ended with no terminal result line but produced no Delta.Err — the run would persist as a successful empty turn")
+	}
+	if !strings.Contains(gotErr.Error(), "terminal result") {
+		t.Errorf("Delta.Err = %q, want it to mention the missing terminal result event", gotErr)
+	}
+}
+
 func TestClaudeCodeSelfExecutesTools(t *testing.T) {
 	p := newClaudeCodeWithRunner("m", CLIOptions{Sessions: &fakeSessions{}}, &fakeRunner{})
 	se, ok := p.(SelfExecutingProvider)
@@ -203,7 +239,7 @@ func TestClaudeCodeStreamUsesWorkspaceDirAsSubprocessCwd(t *testing.T) {
 
 	tempDir := t.TempDir()
 	r := execRunner{bin: os.Args[0]}
-	ch, err := r.Run(context.Background(), []string{"-test.run=TestClaudeCodeStreamUsesWorkspaceDirAsSubprocessCwd"}, "", tempDir)
+	ch, done, err := r.Run(context.Background(), []string{"-test.run=TestClaudeCodeStreamUsesWorkspaceDirAsSubprocessCwd"}, "", tempDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,6 +247,9 @@ func TestClaudeCodeStreamUsesWorkspaceDirAsSubprocessCwd(t *testing.T) {
 	var output string
 	for line := range ch {
 		output += line
+	}
+	if exitErr := <-done; exitErr != nil {
+		t.Fatalf("helper process reported %v, want a clean exit", exitErr)
 	}
 
 	// Normalize paths for comparison (Windows can have path variations).
@@ -236,7 +275,7 @@ func TestExecRunnerKillsProcessOnContextCancel(t *testing.T) {
 	defer os.Unsetenv("GO_WANT_HELPER_PROCESS")
 	ctx, cancel := context.WithCancel(context.Background())
 	r := execRunner{bin: os.Args[0]}
-	ch, err := r.Run(ctx, []string{"-test.run=TestExecRunnerKillsProcessOnContextCancel"}, "", "")
+	ch, done, err := r.Run(ctx, []string{"-test.run=TestExecRunnerKillsProcessOnContextCancel"}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,5 +284,110 @@ func TestExecRunnerKillsProcessOnContextCancel(t *testing.T) {
 	case <-ch:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Run's output channel did not close within 2s of context cancellation — process likely not killed")
+	}
+	// Review Focus (C2): cancellation must be reported as context.Canceled,
+	// not swallowed — chat.handleStreamErr keys MarkRunCancelled off it, and
+	// without it the run persists as a successful empty turn.
+	select {
+	case exitErr := <-done:
+		if !errors.Is(exitErr, context.Canceled) {
+			t.Fatalf("done reported %v, want an error satisfying errors.Is(err, context.Canceled)", exitErr)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run's done channel never reported a terminal value after cancellation")
+	}
+}
+
+// Review Focus (C1): a CLI that exits non-zero with its reason on stderr (not
+// logged in, bad model ID, bad flag) must surface that reason. Before the fix
+// execRunner discarded cmd.Wait()'s error and never read stderr at all.
+func TestExecRunnerReportsNonZeroExitWithStderrTail(t *testing.T) {
+	if os.Getenv("GO_WANT_HELPER_PROCESS") == "1" {
+		os.Stderr.WriteString("Invalid API key · Please run /login\n")
+		os.Exit(3)
+	}
+	if err := os.Setenv("GO_WANT_HELPER_PROCESS", "1"); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Unsetenv("GO_WANT_HELPER_PROCESS")
+	r := execRunner{bin: os.Args[0]}
+	ch, done, err := r.Run(context.Background(), []string{"-test.run=TestExecRunnerReportsNonZeroExitWithStderrTail"}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range ch {
+	}
+	exitErr := <-done
+	if exitErr == nil {
+		t.Fatal("a non-zero subprocess exit reported no error")
+	}
+	if !strings.Contains(exitErr.Error(), "Please run /login") {
+		t.Errorf("error = %q, want it to carry the subprocess's stderr output", exitErr)
+	}
+	if !strings.Contains(exitErr.Error(), "exit status 3") {
+		t.Errorf("error = %q, want it to carry the exit status", exitErr)
+	}
+}
+
+// Review Focus (C1): the stderr tail buffer must keep the END of a long
+// stderr stream (where the actual failure message lands) and stay bounded.
+func TestTailBufferKeepsOnlyTheTail(t *testing.T) {
+	tb := &tailBuffer{max: 8}
+	if _, err := tb.Write([]byte("abcdefghijkl")); err != nil {
+		t.Fatal(err)
+	}
+	if got := tb.String(); got != "efghijkl" {
+		t.Errorf("String() = %q, want %q", got, "efghijkl")
+	}
+	if _, err := tb.Write([]byte("mn")); err != nil {
+		t.Fatal(err)
+	}
+	if got := tb.String(); got != "ghijklmn" {
+		t.Errorf("String() = %q, want %q", got, "ghijklmn")
+	}
+}
+
+// Review Focus (C1): a failing subprocess's exit error must reach the caller
+// as a Delta.Err so chat.runLoop errors the run instead of completing it.
+func TestClaudeCodeSurfacesRunnerExitErrorAsDeltaErr(t *testing.T) {
+	r := &fakeRunner{done: errors.New("claude: exit status 1: Invalid API key · Please run /login")}
+	p := newClaudeCodeWithRunner("m", CLIOptions{
+		Sessions:       &fakeSessions{},
+		ConversationID: "c",
+		PersonaID:      "p",
+	}, r)
+	ch, _ := p.Stream(context.Background(), ChatRequest{Events: []Event{{Kind: "user_message", Text: "hi"}}})
+	var gotErr error
+	for d := range ch {
+		if d.Err != nil {
+			gotErr = d.Err
+		}
+	}
+	if gotErr == nil {
+		t.Fatal("subprocess exit error produced no Delta.Err — the run would persist as a successful empty turn")
+	}
+	if !strings.Contains(gotErr.Error(), "Please run /login") {
+		t.Errorf("Delta.Err = %q, want the CLI's own stderr reason", gotErr)
+	}
+}
+
+// Review Focus (C2): a cancelled run must produce an error chat's
+// handleStreamErr recognizes as context.Canceled, hitting MarkRunCancelled.
+func TestClaudeCodeSurfacesCancellationAsContextCanceled(t *testing.T) {
+	r := &fakeRunner{done: context.Canceled}
+	p := newClaudeCodeWithRunner("m", CLIOptions{
+		Sessions:       &fakeSessions{},
+		ConversationID: "c",
+		PersonaID:      "p",
+	}, r)
+	ch, _ := p.Stream(context.Background(), ChatRequest{Events: []Event{{Kind: "user_message", Text: "hi"}}})
+	var gotErr error
+	for d := range ch {
+		if d.Err != nil {
+			gotErr = d.Err
+		}
+	}
+	if !errors.Is(gotErr, context.Canceled) {
+		t.Fatalf("Delta.Err = %v, want an error satisfying errors.Is(err, context.Canceled)", gotErr)
 	}
 }

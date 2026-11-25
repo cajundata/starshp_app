@@ -5,23 +5,59 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os/exec"
 	"strings"
 )
 
 // cliRunner abstracts subprocess execution so tests inject canned output
-// instead of spawning a real CLI. Run streams stdout lines on the returned
-// channel (closed when the process exits) and must terminate the process
-// when ctx is cancelled. dir specifies the working directory for the subprocess;
-// leave empty to inherit the parent's cwd.
+// instead of spawning a real CLI.
+//
+// Run streams stdout lines on lines (closed when stdout reaches EOF) and must
+// terminate the process when ctx is cancelled. done delivers exactly one
+// terminal value after lines is closed and the process has been reaped:
+//
+//	nil        — the process exited 0
+//	ctx.Err()  — ctx was cancelled before the process finished
+//	non-nil    — the process failed; the error wraps the exit status and a
+//	             tail of whatever the process wrote to stderr
+//
+// done is buffered, so a caller that abandons the stream early (a malformed
+// line) never deadlocks the producer. dir specifies the working directory for
+// the subprocess; leave empty to inherit the parent's cwd.
 type cliRunner interface {
-	Run(ctx context.Context, args []string, stdin string, dir string) (<-chan string, error)
+	Run(ctx context.Context, args []string, stdin string, dir string) (lines <-chan string, done <-chan error, err error)
 }
+
+// cliStderrTailBytes caps how much stderr is retained for an error message.
+// This is for a human-readable failure reason (e.g. "not logged in", "unknown
+// model"), not forensics, so the last few KB is plenty.
+const cliStderrTailBytes = 4096
+
+// tailBuffer is an io.Writer retaining only the last max bytes written.
+type tailBuffer struct {
+	max int
+	buf []byte
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	if t.max > 0 && len(p) > t.max {
+		p = p[len(p)-t.max:]
+	}
+	t.buf = append(t.buf, p...)
+	if t.max > 0 && len(t.buf) > t.max {
+		t.buf = t.buf[len(t.buf)-t.max:]
+	}
+	return n, nil
+}
+
+func (t *tailBuffer) String() string { return string(t.buf) }
 
 // execRunner is the real cliRunner, spawning the named binary.
 type execRunner struct{ bin string }
 
-func (r execRunner) Run(ctx context.Context, args []string, stdin string, dir string) (<-chan string, error) {
+func (r execRunner) Run(ctx context.Context, args []string, stdin string, dir string) (<-chan string, <-chan error, error) {
 	cmd := exec.CommandContext(ctx, r.bin, args...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -31,22 +67,57 @@ func (r execRunner) Run(ctx context.Context, args []string, stdin string, dir st
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	errPipe, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	ch := make(chan string)
+	tail := &tailBuffer{max: cliStderrTailBytes}
+	stderrDone := make(chan struct{})
 	go func() {
-		defer close(ch)
+		defer close(stderrDone)
+		_, _ = io.Copy(tail, errPipe)
+	}()
+	lines := make(chan string)
+	done := make(chan error, 1)
+	go func() {
 		sc := bufio.NewScanner(out)
 		sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 		for sc.Scan() {
-			ch <- sc.Text()
+			lines <- sc.Text()
 		}
-		_ = cmd.Wait()
+		scanErr := sc.Err()
+		close(lines)
+		<-stderrDone
+		waitErr := cmd.Wait()
+		done <- cliTerminalErr(ctx, r.bin, waitErr, scanErr, tail.String())
+		close(done)
 	}()
-	return ch, nil
+	return lines, done, nil
+}
+
+// cliTerminalErr decides the single terminal value a cliRunner reports on
+// done. Cancellation wins over the exit status: killing the child makes it
+// exit non-zero, but the operator pressing Stop is a cancellation, and
+// chat.handleStreamErr discriminates on errors.Is(err, context.Canceled).
+func cliTerminalErr(ctx context.Context, bin string, waitErr, scanErr error, stderrTail string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if waitErr != nil {
+		if s := strings.TrimSpace(stderrTail); s != "" {
+			return fmt.Errorf("%s: %w: %s", bin, waitErr, s)
+		}
+		return fmt.Errorf("%s: %w (no stderr output)", bin, waitErr)
+	}
+	if scanErr != nil {
+		return fmt.Errorf("%s: reading output: %w", bin, scanErr)
+	}
+	return nil
 }
 
 type claudeCodeProvider struct {
@@ -97,7 +168,7 @@ func (p *claudeCodeProvider) Stream(ctx context.Context, req ChatRequest) (<-cha
 		args = append(args, "--resume", id)
 	}
 	args = append(args, "-p", prompt)
-	lines, err := p.runner.Run(ctx, args, "", p.opts.WorkspaceDir)
+	lines, done, err := p.runner.Run(ctx, args, "", p.opts.WorkspaceDir)
 	if err != nil {
 		return nil, err
 	}
@@ -105,10 +176,11 @@ func (p *claudeCodeProvider) Stream(ctx context.Context, req ChatRequest) (<-cha
 	go func() {
 		defer close(out)
 		pending := map[string]string{} // tool_use id -> name, for pairing a later tool_result line
+		sawResult := false
 		for raw := range lines {
 			var l claudeCodeLine
 			if err := json.Unmarshal([]byte(raw), &l); err != nil {
-				out <- Delta{Err: fmt.Errorf("claude_code: malformed stream-json line %q: %w", raw, err)}
+				out <- Delta{Done: true, Err: fmt.Errorf("claude_code: malformed stream-json line %q: %w", raw, err)}
 				// Drain remaining lines so the subprocess producer goroutine can finish
 				// and cmd.Wait() runs, ensuring the subprocess is properly reaped.
 				go func() {
@@ -142,6 +214,7 @@ func (p *claudeCodeProvider) Stream(ctx context.Context, req ChatRequest) (<-cha
 					}}
 				}
 			case "result":
+				sawResult = true
 				reason := "end_turn"
 				if l.Subtype != "success" {
 					reason = "error"
@@ -149,8 +222,29 @@ func (p *claudeCodeProvider) Stream(ctx context.Context, req ChatRequest) (<-cha
 				out <- Delta{Done: true, StopReason: reason}
 			}
 		}
+		// stdout is drained; the runner now reports how the process actually
+		// ended. A non-zero exit (not logged in, bad model, missing binary) or
+		// a cancellation must become a Delta.Err — otherwise chat.runLoop sees
+		// no error and no stop reason and records a successful empty turn,
+		// hiding the CLI's own failure message entirely.
+		if rErr := awaitCLIExit(done); rErr != nil {
+			out <- Delta{Done: true, Err: fmt.Errorf("claude_code: %w", rErr)}
+			return
+		}
+		if !sawResult {
+			out <- Delta{Done: true, Err: fmt.Errorf("claude_code: stream ended without a terminal result event")}
+		}
 	}()
 	return out, nil
+}
+
+// awaitCLIExit reads the single terminal value from a cliRunner's done
+// channel, tolerating a nil channel so a test double may omit it.
+func awaitCLIExit(done <-chan error) error {
+	if done == nil {
+		return nil
+	}
+	return <-done
 }
 
 // newestUserMessage returns the text of the last user_message in events —

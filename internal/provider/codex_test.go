@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -97,6 +98,74 @@ func TestCodexStreamSurfacesMalformedLineAsError(t *testing.T) {
 	}
 	if !sawErr {
 		t.Error("malformed NDJSON line did not produce a Delta.Err")
+	}
+}
+
+// Review Focus (C1/C2): mirrors TestClaudeCodeMissingTerminalResultIsAnError.
+func TestCodexMissingTerminalResultIsAnError(t *testing.T) {
+	r := &fakeRunner{lines: []string{
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"partial"}]}}`,
+	}}
+	p := newCodexWithRunner("m", CLIOptions{
+		Sessions:       &fakeSessions{},
+		ConversationID: "c",
+		PersonaID:      "p",
+	}, r)
+	ch, _ := p.Stream(context.Background(), ChatRequest{Events: []Event{{Kind: "user_message", Text: "hi"}}})
+	var gotErr error
+	for d := range ch {
+		if d.Err != nil {
+			gotErr = d.Err
+		}
+	}
+	if gotErr == nil {
+		t.Fatal("stream ended with no terminal result line but produced no Delta.Err — the run would persist as a successful empty turn")
+	}
+	if !strings.Contains(gotErr.Error(), "terminal result") {
+		t.Errorf("Delta.Err = %q, want it to mention the missing terminal result event", gotErr)
+	}
+}
+
+// Review Focus (C1): mirrors TestClaudeCodeSurfacesRunnerExitErrorAsDeltaErr.
+func TestCodexSurfacesRunnerExitErrorAsDeltaErr(t *testing.T) {
+	r := &fakeRunner{done: errors.New("codex: exit status 1: not authenticated")}
+	p := newCodexWithRunner("m", CLIOptions{
+		Sessions:       &fakeSessions{},
+		ConversationID: "c",
+		PersonaID:      "p",
+	}, r)
+	ch, _ := p.Stream(context.Background(), ChatRequest{Events: []Event{{Kind: "user_message", Text: "hi"}}})
+	var gotErr error
+	for d := range ch {
+		if d.Err != nil {
+			gotErr = d.Err
+		}
+	}
+	if gotErr == nil {
+		t.Fatal("subprocess exit error produced no Delta.Err — the run would persist as a successful empty turn")
+	}
+	if !strings.Contains(gotErr.Error(), "not authenticated") {
+		t.Errorf("Delta.Err = %q, want the CLI's own stderr reason", gotErr)
+	}
+}
+
+// Review Focus (C2): mirrors TestClaudeCodeSurfacesCancellationAsContextCanceled.
+func TestCodexSurfacesCancellationAsContextCanceled(t *testing.T) {
+	r := &fakeRunner{done: context.Canceled}
+	p := newCodexWithRunner("m", CLIOptions{
+		Sessions:       &fakeSessions{},
+		ConversationID: "c",
+		PersonaID:      "p",
+	}, r)
+	ch, _ := p.Stream(context.Background(), ChatRequest{Events: []Event{{Kind: "user_message", Text: "hi"}}})
+	var gotErr error
+	for d := range ch {
+		if d.Err != nil {
+			gotErr = d.Err
+		}
+	}
+	if !errors.Is(gotErr, context.Canceled) {
+		t.Fatalf("Delta.Err = %v, want an error satisfying errors.Is(err, context.Canceled)", gotErr)
 	}
 }
 
