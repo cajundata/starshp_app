@@ -18,7 +18,8 @@ function modelMaxContext(modelID: string, models: { id: string; maxContext?: num
   return m?.maxContext ?? 0
 }
 
-let cachedModels: { id: string; display?: string; maxContext?: number }[] = []
+let cachedModels: { id: string; display?: string; maxContext?: number; provider: string }[] = []
+let activeConvWorkspacePath = ''
 
 type PersonaInfo = { id: string; name: string; model: string; color: string; shape: string }
 let cachedPersonas: PersonaInfo[] = []
@@ -60,6 +61,27 @@ const personaRail = $('personaRail') as HTMLDivElement
 let pinnedPersonaId = ''
 const sendBtn = $('sendBtn') as HTMLButtonElement
 const mentionPopup = $('mentionPopup') as HTMLDivElement
+const workspacePrompt = $('workspacePrompt') as HTMLDivElement
+const chooseWorkspaceBtn = $('chooseWorkspaceBtn') as HTMLButtonElement
+
+function isCLIProvider(modelID: string): boolean {
+  const m = cachedModels.find(x => x.id === modelID)
+  return m?.provider === 'claude_code' || m?.provider === 'codex'
+}
+
+function updateWorkspacePrompt() {
+  const persona = personaById(pinnedPersonaId)
+  const needsWorkspace = !!persona && isCLIProvider(persona.model) && !activeConvWorkspacePath
+  workspacePrompt.classList.toggle('hidden', !needsWorkspace)
+  sendBtn.disabled = needsWorkspace
+}
+
+chooseWorkspaceBtn.onclick = async () => {
+  if (!activeConv) return
+  const path = await App.PickWorkspaceDirectory(activeConv)
+  if (path) activeConvWorkspacePath = path
+  updateWorkspacePrompt()
+}
 
 let ragStatusEl: HTMLElement | null = null
 
@@ -498,8 +520,10 @@ async function openConversation(id: string) {
   if (c && c.pinnedPersona && cachedPersonas.some(p => p.id === c.pinnedPersona)) {
     pinnedPersonaId = c.pinnedPersona
   }
+  activeConvWorkspacePath = c?.workspacePath || ''
   renderPersonaRail()
   updateFooter()
+  updateWorkspacePrompt()
   await loadConversations()
 }
 
@@ -531,6 +555,7 @@ personaRail.addEventListener('click', (e) => {
   pinnedPersonaId = btn.dataset.id
   renderPersonaRail()
   if (activeConv) void App.SetConversationPersona(activeConv, pinnedPersonaId)
+  updateWorkspacePrompt()
 })
 
 async function send() {
