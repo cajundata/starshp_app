@@ -1,5 +1,28 @@
 package provider
 
+// =============================================================================
+// UNVERIFIED ADAPTER — READ BEFORE RELYING ON THIS FILE.
+//
+// Nothing in this adapter has been checked against a real installed `codex`
+// CLI. Both halves of the contract are guesses:
+//
+//   - The command line (`codex exec --json --model <id> --sandbox
+//     danger-full-access [--resume <id>] <prompt>`) — flag names, their
+//     spelling, and whether `exec` even takes a bare prompt argument.
+//   - The NDJSON wire shape (codexLine) — mirrored from Claude Code's
+//     stream-json as the documented fallback, not observed from codex.
+//
+// A live probe was deliberately skipped (a security-conscious decision made
+// while planning this feature), and guessing replacement flags or shapes
+// would only trade one unverified guess for another. Expect this adapter to
+// need adjustment — a wrong flag surfaces as a non-zero exit whose stderr is
+// now reported to the operator verbatim (see cliTerminalErr), which is the
+// intended failure mode until someone smoke-tests it against a real binary.
+//
+// The claude_code adapter in claudecode.go has had its flags and wire shape
+// probed, but has likewise not been exercised end-to-end against a real CLI.
+// =============================================================================
+
 import (
 	"context"
 	"encoding/json"

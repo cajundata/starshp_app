@@ -92,6 +92,12 @@ models:
   # separately (e.g., `claude login`). Permissions run fully unrestricted
   # — the CLI subprocess has access to files and can run arbitrary commands
   # for real. Each conversation picks a workspace folder on first send.
+  #
+  # EXPERIMENTAL: neither adapter has been smoke-tested against a real CLI
+  # binary. `codex` in particular is UNVERIFIED — its flags and its JSON
+  # output shape were never checked against a real `codex` executable and may
+  # need adjustment. A rejected flag fails the run with the CLI's own stderr
+  # message rather than silently returning an empty reply.
   # ---------------------------------------------------------------------------
   - display: Claude Code (Opus)
     id: claude-opus-4-7

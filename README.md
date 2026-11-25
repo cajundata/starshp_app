@@ -293,6 +293,16 @@ workspace folder on first send, stored with the persona for that conversation.
 Closing and reopening the conversation resumes the same workspace and session
 without re-prompting.
 
+> **Both CLI providers are experimental and have not been smoke-tested against
+> a real installed CLI binary.** `codex` in particular is **unverified**: its
+> command-line flags and its NDJSON output shape were never checked against a
+> real `codex` executable — they are modelled on Claude Code's `stream-json`
+> format as a documented fallback and will likely need adjustment. The
+> `claude_code` adapter's flags and wire shape were probed while planning, but
+> neither provider has been exercised end-to-end. If a CLI rejects a flag, the
+> run fails with the CLI's own stderr message surfaced in the conversation,
+> rather than appearing to succeed with an empty reply.
+
 **`tools:` becomes a hard error on CLI-agent models.** The persona's tool
 whitelist is incompatible with agentic passthrough — the CLI edits files and
 runs commands directly, unrestricted. Tool subsetting remains available on
