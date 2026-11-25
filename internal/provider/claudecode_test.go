@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -433,6 +436,136 @@ func TestExecRunnerKillsProcessOnContextCancel(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("Run's done channel never reported a terminal value after cancellation")
+	}
+}
+
+// Review Focus (I6): cancelling must take out the WHOLE process tree, not
+// just the direct child. claude/codex are launcher shims (typically around a
+// Node runtime), so killing the tracked PID alone orphans the real worker,
+// which keeps running with unrestricted permissions after Starshp has
+// reported the run stopped.
+//
+// Uses the stdlib TestHelperProcess self-reinvocation pattern: no real
+// claude/codex binary is involved. The helper (level 1) spawns a grandchild
+// (level 2, its own stdout so it never holds the parent's pipe open), prints
+// both PIDs, then sleeps. After cancellation both PIDs must be gone.
+func TestExecRunnerKillsWholeProcessTreeOnContextCancel(t *testing.T) {
+	if os.Getenv("GO_WANT_HELPER_PROCESS") == "1" {
+		if os.Getenv("GO_HELPER_LEVEL") == "2" {
+			time.Sleep(60 * time.Second)
+			os.Exit(0)
+		}
+		grandchild := exec.Command(os.Args[0], "-test.run=TestExecRunnerKillsWholeProcessTreeOnContextCancel")
+		grandchild.Env = append(os.Environ(), "GO_HELPER_LEVEL=2")
+		if err := grandchild.Start(); err != nil {
+			os.Stderr.WriteString("helper: " + err.Error() + "\n")
+			os.Exit(1)
+		}
+		os.Stdout.WriteString("child=" + strconv.Itoa(os.Getpid()) + "\n")
+		os.Stdout.WriteString("grandchild=" + strconv.Itoa(grandchild.Process.Pid) + "\n")
+		time.Sleep(60 * time.Second)
+		os.Exit(0)
+	}
+	if err := os.Setenv("GO_WANT_HELPER_PROCESS", "1"); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Unsetenv("GO_WANT_HELPER_PROCESS")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := execRunner{bin: os.Args[0]}
+	lines, done, err := r.Run(ctx, []string{"-test.run=TestExecRunnerKillsWholeProcessTreeOnContextCancel"}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pids := map[string]int{}
+	deadline := time.After(20 * time.Second)
+	for len(pids) < 2 {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				t.Fatalf("helper exited before reporting both PIDs (got %v)", pids)
+			}
+			k, v, found := strings.Cut(strings.TrimSpace(line), "=")
+			if !found {
+				continue
+			}
+			pid, convErr := strconv.Atoi(v)
+			if convErr != nil {
+				continue
+			}
+			pids[k] = pid
+		case <-deadline:
+			t.Fatalf("helper never reported both PIDs (got %v)", pids)
+		}
+	}
+	cancel()
+	// Drain so the producer goroutine can reap the child.
+	go func() {
+		for range lines {
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("Run's done channel never reported after cancellation")
+	}
+	for _, name := range []string{"child", "grandchild"} {
+		if waitForProcessExit(pids[name], 15*time.Second) {
+			continue
+		}
+		t.Errorf("%s process %d survived context cancellation — the process tree was not killed", name, pids[name])
+		killPIDBestEffort(pids[name])
+	}
+}
+
+// waitForProcessExit polls until pid is gone or the timeout elapses.
+func waitForProcessExit(pid int, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if !processAlive(pid) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// processAlive reports whether pid currently exists. The grandchild is not a
+// child of the test process (its parent was killed), so os/exec's own
+// bookkeeping cannot answer this — ask the OS.
+func processAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		out, err := exec.Command("tasklist", "/FI", "PID eq "+strconv.Itoa(pid), "/NH").Output()
+		if err != nil {
+			return false
+		}
+		return strings.Contains(string(out), strconv.Itoa(pid))
+	}
+	out, err := exec.Command("ps", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return false
+	}
+	return strings.Contains(string(out), strconv.Itoa(pid))
+}
+
+// killPIDBestEffort cleans up a leaked helper so a failing assertion does not
+// leave a 60s sleeper behind.
+func killPIDBestEffort(pid int) {
+	if pid <= 0 {
+		return
+	}
+	if runtime.GOOS == "windows" {
+		_ = exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(pid)).Run()
+		return
+	}
+	if proc, err := os.FindProcess(pid); err == nil {
+		_ = proc.Kill()
 	}
 }
 

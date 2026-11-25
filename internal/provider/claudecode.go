@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // cliRunner abstracts subprocess execution so tests inject canned output
@@ -65,6 +66,16 @@ func (r execRunner) Run(ctx context.Context, args []string, stdin string, dir st
 	if dir != "" {
 		cmd.Dir = dir
 	}
+	// Cancellation must take out the whole process tree, not just the tracked
+	// PID: claude/codex are launcher shims (typically around a Node runtime),
+	// so killing the shim alone can orphan the real worker, which would keep
+	// running with unrestricted permissions after Starshp has reported the run
+	// stopped. cmd.Cancel replaces exec.CommandContext's single-PID kill.
+	configureProcessGroup(cmd)
+	cmd.Cancel = func() error { return killProcessTree(cmd) }
+	// Bound how long Wait blocks on pipes a descendant may still hold open
+	// after the kill, so a cancelled run can never hang the turn forever.
+	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, nil, err
