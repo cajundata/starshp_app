@@ -73,7 +73,7 @@ func TestAppendAssistantToolCall_PersistsInputJSON(t *testing.T) {
 	_ = st.CreateRun(conv.ID, user.TurnID, runID, "openai", "gpt-x", "auto_grounded_default", "")
 	input := json.RawMessage(`{"query":"realization principle"}`)
 	ev, err := st.AppendAssistantToolCall(conv.ID, user.TurnID, runID, "call_1",
-		"search_textbook", input, nil)
+		"search_textbook", input, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestAppendAssistantToolCall_ThoughtSignatureRoundTrips(t *testing.T) {
 	input := json.RawMessage(`{"expr":"2+2"}`)
 	meta := json.RawMessage(`{"thought_signature":"c2lnLWJ5dGVzLTE="}`)
 	ev, err := st.AppendAssistantToolCall(conv.ID, user.TurnID, runID, "call_1",
-		"safe_math", input, meta)
+		"safe_math", input, meta, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestAppendAssistantToolCall_ThoughtSignatureRoundTrips(t *testing.T) {
 		t.Fatalf("append-time ToolMetadata mismatch: want %s, got %s", meta, ev.ToolMetadata)
 	}
 	if _, err := st.AppendToolResult(conv.ID, user.TurnID, runID, "call_1",
-		"safe_math", "4", nil, false, 3); err != nil {
+		"safe_math", "4", nil, false, 3, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.CompleteRun(runID, RunTotals{}, "end_turn"); err != nil {
@@ -139,10 +139,10 @@ func TestAppendToolResult_PersistsMetadataAndHash(t *testing.T) {
 	runID := "r1"
 	_ = st.CreateRun(conv.ID, user.TurnID, runID, "openai", "gpt-x", "auto_grounded_default", "")
 	_, _ = st.AppendAssistantToolCall(conv.ID, user.TurnID, runID, "call_1",
-		"safe_math", json.RawMessage(`{"expression":"1+1"}`), nil)
+		"safe_math", json.RawMessage(`{"expression":"1+1"}`), nil, false)
 	meta := json.RawMessage(`{"normalized_expression":"1+1"}`)
 	ev, err := st.AppendToolResult(conv.ID, user.TurnID, runID, "call_1",
-		"safe_math", "2", meta /*isError*/, false /*latencyMs*/, 3)
+		"safe_math", "2", meta /*isError*/, false /*latencyMs*/, 3, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,6 +154,30 @@ func TestAppendToolResult_PersistsMetadataAndHash(t *testing.T) {
 	}
 	if string(ev.ToolMetadata) != string(meta) {
 		t.Fatalf("metadata mismatch: %s", ev.ToolMetadata)
+	}
+}
+
+func TestAppendAssistantToolCallAndResultPersistSelfExecuted(t *testing.T) {
+	st := openTestStore(t)
+	conv, _ := st.CreateConversation("c")
+	user, _ := st.AppendUserMessage(conv.ID, "q")
+	runID := "r1"
+	_ = st.CreateRun(conv.ID, user.TurnID, runID, "claude_code", "m", "auto_grounded_default", "")
+	call, err := st.AppendAssistantToolCall(conv.ID, user.TurnID, runID, "call_1",
+		"edit_file", json.RawMessage(`{"path":"x.go"}`), nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !call.SelfExecuted {
+		t.Error("SelfExecuted = false on the tool-call event, want true")
+	}
+	res, err := st.AppendToolResult(conv.ID, user.TurnID, runID, "call_1",
+		"edit_file", "ok", nil, false, 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.SelfExecuted {
+		t.Error("SelfExecuted = false on the tool-result event, want true")
 	}
 }
 

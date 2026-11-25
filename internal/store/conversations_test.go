@@ -46,6 +46,30 @@ func TestSetConversationTitle(t *testing.T) {
 	}
 }
 
+func TestSetConversationWorkspacePersists(t *testing.T) {
+	st := openTestStore(t)
+	c, _ := st.CreateConversation("c")
+	if err := st.SetConversationWorkspace(c.ID, "/tmp/myrepo"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.ListConversations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].WorkspacePath != "/tmp/myrepo" {
+		t.Errorf("WorkspacePath = %q, want /tmp/myrepo", got[0].WorkspacePath)
+	}
+}
+
+func TestConversationWorkspacePathDefaultsEmpty(t *testing.T) {
+	st := openTestStore(t)
+	c, _ := st.CreateConversation("c")
+	got, _ := st.ListConversations()
+	if got[0].ID == c.ID && got[0].WorkspacePath != "" {
+		t.Errorf("WorkspacePath = %q, want empty for a fresh conversation", got[0].WorkspacePath)
+	}
+}
+
 func TestRetrievalMode_RoundTrip(t *testing.T) {
 	st := openTestStore(t)
 	conv, _ := st.CreateConversation("c")

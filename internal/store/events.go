@@ -37,6 +37,7 @@ type ConversationEvent struct {
 	ToolLatencyMs   int64           `json:"toolLatencyMs,omitempty"`
 	ImageHash       string          `json:"imageHash,omitempty"`
 	IsError         bool            `json:"isError,omitempty"`
+	SelfExecuted    bool            `json:"selfExecuted,omitempty"`
 	CreatedAt       int64           `json:"createdAt"`
 }
 
@@ -100,6 +101,7 @@ func (s *Store) AppendAssistantText(convID, turnID, runID, text string) (Convers
 // replayed unchanged by store.GetProviderReplayEvents; empty/nil stores NULL.
 func (s *Store) AppendAssistantToolCall(
 	convID, turnID, runID, toolCallID, toolName string, input, metadata json.RawMessage,
+	selfExecuted bool,
 ) (ConversationEvent, error) {
 	id := uuid.NewString()
 	seq, err := nextSequenceIndex(s, convID)
@@ -110,26 +112,32 @@ func (s *Store) AppendAssistantToolCall(
 		ID: id, ConversationID: convID, TurnID: turnID, RunID: runID,
 		SequenceIndex: seq, Kind: EventKindAssistantToolCall,
 		ToolCallID: toolCallID, ToolName: toolName, ToolInput: input,
-		ToolMetadata: metadata,
-		CreatedAt:    time.Now().UnixMilli(),
+		ToolMetadata: metadata, SelfExecuted: selfExecuted,
+		CreatedAt: time.Now().UnixMilli(),
 	}
 	var metaArg any
 	if len(metadata) > 0 {
 		metaArg = string(metadata)
 	}
+	selfExecInt := 0
+	if selfExecuted {
+		selfExecInt = 1
+	}
 	_, err = s.db.Exec(
 		`INSERT INTO conversation_events
             (id, conversation_id, turn_id, run_id, sequence_index, kind,
-             tool_call_id, tool_name, tool_input, tool_metadata, is_error, created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,0,?)`,
+             tool_call_id, tool_name, tool_input, tool_metadata, is_error,
+             self_executed, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,0,?,?)`,
 		ev.ID, convID, turnID, runID, ev.SequenceIndex, ev.Kind,
-		toolCallID, toolName, string(input), metaArg, ev.CreatedAt)
+		toolCallID, toolName, string(input), metaArg, selfExecInt, ev.CreatedAt)
 	return ev, err
 }
 
 func (s *Store) AppendToolResult(
 	convID, turnID, runID, toolCallID, toolName, output string,
 	metadata json.RawMessage, isError bool, latencyMs int64,
+	selfExecuted bool,
 ) (ConversationEvent, error) {
 	id := uuid.NewString()
 	seq, err := nextSequenceIndex(s, convID)
@@ -143,21 +151,25 @@ func (s *Store) AppendToolResult(
 		SequenceIndex: seq, Kind: EventKindToolResult,
 		ToolCallID: toolCallID, ToolName: toolName, Text: output,
 		ToolMetadata: metadata, ToolResultHash: hash, ToolLatencyMs: latencyMs,
-		IsError: isError, CreatedAt: time.Now().UnixMilli(),
+		IsError: isError, SelfExecuted: selfExecuted, CreatedAt: time.Now().UnixMilli(),
 	}
 	isErrInt := 0
 	if isError {
 		isErrInt = 1
 	}
+	selfExecInt := 0
+	if selfExecuted {
+		selfExecInt = 1
+	}
 	_, err = s.db.Exec(
 		`INSERT INTO conversation_events
             (id, conversation_id, turn_id, run_id, sequence_index, kind, text,
              tool_call_id, tool_name, tool_metadata, tool_result_hash,
-             tool_latency_ms, is_error, created_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+             tool_latency_ms, is_error, self_executed, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		ev.ID, convID, turnID, runID, ev.SequenceIndex, ev.Kind, ev.Text,
 		toolCallID, toolName, string(metadata), hash, latencyMs, isErrInt,
-		ev.CreatedAt)
+		selfExecInt, ev.CreatedAt)
 	if err != nil {
 		return ConversationEvent{}, fmt.Errorf("append tool_result: %w", err)
 	}

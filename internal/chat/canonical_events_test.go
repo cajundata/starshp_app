@@ -27,11 +27,11 @@ func completedTurn(t *testing.T, st *store.Store, convID, userText, personaID, m
 	if withTool {
 		callID := "call-" + runID[:8]
 		if _, err := st.AppendAssistantToolCall(convID, u.TurnID, runID, callID,
-			"safemath", json.RawMessage(`{"expression":"2+2"}`), nil); err != nil {
+			"safemath", json.RawMessage(`{"expression":"2+2"}`), nil, false); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := st.AppendToolResult(convID, u.TurnID, runID, callID,
-			"safemath", "4", nil, false, 3); err != nil {
+			"safemath", "4", nil, false, 3, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -151,11 +151,11 @@ func TestCanonicalEvents_ToolMetadataSurvivesForSamePersona(t *testing.T) {
 	}
 	meta := json.RawMessage(`{"thought_signature":"c2lnLWJ5dGVzLTE="}`)
 	if _, err := st.AppendAssistantToolCall(conv.ID, u.TurnID, runID, "call_1",
-		"safe_math", json.RawMessage(`{"expr":"2+2"}`), meta); err != nil {
+		"safe_math", json.RawMessage(`{"expr":"2+2"}`), meta, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.AppendToolResult(conv.ID, u.TurnID, runID, "call_1",
-		"safe_math", "4", nil, false, 3); err != nil {
+		"safe_math", "4", nil, false, 3, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.CompleteRun(runID, store.RunTotals{}, "end_turn"); err != nil {

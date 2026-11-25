@@ -142,7 +142,7 @@ func (s *Store) eventsForRunsPlusUserMessages(convID string, runIDs []string, cu
                 COALESCE(e.tool_input,''), COALESCE(e.tool_metadata,''),
                 COALESCE(e.tool_result_hash,''),
                 COALESCE(e.tool_latency_ms,0), COALESCE(e.image_hash,''),
-                e.is_error, e.created_at,
+                e.is_error, COALESCE(e.self_executed,0), e.created_at,
                 COALESCE(r.persona_id,''), COALESCE(r.model,''),
                 COALESCE(o.state,'')
            FROM conversation_events e
@@ -158,12 +158,12 @@ func (s *Store) eventsForRunsPlusUserMessages(convID string, runIDs []string, cu
 	for rows.Next() {
 		var ev ConversationEvent
 		var input, meta string
-		var isErrInt int
+		var isErrInt, selfExecInt int
 		if err := rows.Scan(
 			&ev.ID, &ev.ConversationID, &ev.TurnID, &ev.RunID,
 			&ev.SequenceIndex, &ev.Kind, &ev.Text,
 			&ev.ToolCallID, &ev.ToolName, &input, &meta,
-			&ev.ToolResultHash, &ev.ToolLatencyMs, &ev.ImageHash, &isErrInt, &ev.CreatedAt,
+			&ev.ToolResultHash, &ev.ToolLatencyMs, &ev.ImageHash, &isErrInt, &selfExecInt, &ev.CreatedAt,
 			&ev.PersonaID, &ev.Model, &ev.ContextOverride,
 		); err != nil {
 			return nil, err
@@ -175,6 +175,7 @@ func (s *Store) eventsForRunsPlusUserMessages(convID string, runIDs []string, cu
 			ev.ToolMetadata = json.RawMessage(meta)
 		}
 		ev.IsError = isErrInt != 0
+		ev.SelfExecuted = selfExecInt != 0
 		if ev.Kind == EventKindUserMessage {
 			// A never turn's user_message goes too — a dangling question
 			// invites the model to re-answer it. exclude is nil on the

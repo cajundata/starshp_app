@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   pinned_model TEXT,
   pinned_persona TEXT,
+  workspace_path TEXT,
   retrieval_mode TEXT NOT NULL DEFAULT 'auto_grounded_default'
 );
 CREATE TABLE IF NOT EXISTS conversation_textbooks (
@@ -17,6 +18,13 @@ CREATE TABLE IF NOT EXISTS conversation_library_items (
   conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
   item_name TEXT NOT NULL,
   PRIMARY KEY (conversation_id, item_name)
+);
+CREATE TABLE IF NOT EXISTS cli_sessions (
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  persona_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (conversation_id, persona_id)
 );
 CREATE TABLE IF NOT EXISTS conversation_events (
   id              TEXT PRIMARY KEY,
@@ -37,6 +45,7 @@ CREATE TABLE IF NOT EXISTS conversation_events (
   tool_latency_ms INTEGER,
   image_hash      TEXT,
   is_error        INTEGER NOT NULL DEFAULT 0,
+  self_executed   INTEGER NOT NULL DEFAULT 0,
   created_at      INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS runs (

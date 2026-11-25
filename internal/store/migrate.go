@@ -84,6 +84,24 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
+	has, err = columnExists(db, "conversations", "workspace_path")
+	if err != nil {
+		return err
+	}
+	if !has {
+		if _, err := db.Exec(`ALTER TABLE conversations ADD COLUMN workspace_path TEXT`); err != nil {
+			return err
+		}
+	}
+	has, err = columnExists(db, "conversation_events", "self_executed")
+	if err != nil {
+		return err
+	}
+	if !has {
+		if _, err := db.Exec(`ALTER TABLE conversation_events ADD COLUMN self_executed INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
 
 	// conversation_events, runs, and their indexes are created by schemaSQL
 	// running before migrate(). Convert any legacy messages rows into the
@@ -156,15 +174,16 @@ func migrateEventsImageHash(db *sql.DB) error {
   tool_latency_ms INTEGER,
   image_hash      TEXT,
   is_error        INTEGER NOT NULL DEFAULT 0,
+  self_executed   INTEGER NOT NULL DEFAULT 0,
   created_at      INTEGER NOT NULL
 )`,
 		`INSERT INTO conversation_events_new
             (id, conversation_id, turn_id, run_id, sequence_index, kind, text,
              tool_call_id, tool_name, tool_input, tool_metadata,
-             tool_result_hash, tool_latency_ms, image_hash, is_error, created_at)
+             tool_result_hash, tool_latency_ms, image_hash, is_error, self_executed, created_at)
          SELECT id, conversation_id, turn_id, run_id, sequence_index, kind, text,
              tool_call_id, tool_name, tool_input, tool_metadata,
-             tool_result_hash, tool_latency_ms, NULL, is_error, created_at
+             tool_result_hash, tool_latency_ms, NULL, is_error, 0, created_at
            FROM conversation_events`,
 		`DROP TABLE conversation_events`,
 		`ALTER TABLE conversation_events_new RENAME TO conversation_events`,
