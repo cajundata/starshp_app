@@ -634,7 +634,11 @@ func TestRunLoopSkipsRegistryForSelfExecutingProvider(t *testing.T) {
 	st := openStore(t)
 	conv, _ := st.CreateConversation("c")
 	svc := New(st)
+	// Matches the real two-delta-per-call shape claudecode.go/codex.go actually
+	// produce: a "call" delta (Name/Input set, Output empty) followed by a
+	// "result" delta sharing the same ID (Output/IsError set, Input empty).
 	prov := &selfExecProvider{deltas: []provider.Delta{
+		{ToolCall: &provider.ToolCall{ID: "1", Name: "edit_file", Input: json.RawMessage(`{"path":"x"}`)}},
 		{ToolCall: &provider.ToolCall{ID: "1", Name: "edit_file", Output: "ok", IsError: false}},
 		{Done: true, StopReason: "end_turn"},
 	}}
@@ -648,10 +652,19 @@ func TestRunLoopSkipsRegistryForSelfExecutingProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	events, _ := st.GetConversationDisplayEvents(conv.ID)
-	var sawResult bool
+	var callCount, resultCount int
 	for _, e := range events {
-		if e.Kind == store.EventKindToolResult {
-			sawResult = true
+		switch e.Kind {
+		case store.EventKindAssistantToolCall:
+			callCount++
+			if string(e.ToolInput) != `{"path":"x"}` {
+				t.Errorf("assistant_tool_call input = %q, want {\"path\":\"x\"}", e.ToolInput)
+			}
+			if !e.SelfExecuted {
+				t.Error("SelfExecuted = false on a self-executing provider's assistant_tool_call")
+			}
+		case store.EventKindToolResult:
+			resultCount++
 			if e.Text != "ok" {
 				t.Errorf("tool_result text = %q, want ok", e.Text)
 			}
@@ -660,7 +673,14 @@ func TestRunLoopSkipsRegistryForSelfExecutingProvider(t *testing.T) {
 			}
 		}
 	}
-	if !sawResult {
-		t.Error("no tool_result event persisted")
+	// One real tool action (two paired deltas sharing ID "1") must collapse
+	// into exactly one assistant_tool_call and one tool_result — not two of
+	// each — or the UI would render a duplicate call bubble plus an
+	// empty-result bubble.
+	if callCount != 1 {
+		t.Errorf("assistant_tool_call count = %d, want 1", callCount)
+	}
+	if resultCount != 1 {
+		t.Errorf("tool_result count = %d, want 1", resultCount)
 	}
 }

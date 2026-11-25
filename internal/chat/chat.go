@@ -344,56 +344,68 @@ func (s *Service) runLoop(ctx context.Context, p SendParams, runID, turnID, grou
 		// Dispatch tool calls sequentially in emitted order. A self-executing CLI
 		// provider's single Stream call already represents its whole turn
 		// (including any tool calls it ran internally) and always reports its
-		// terminal stop reason as end_turn/error, never tool_use — so toolCalls
-		// here must be persisted before, not gated by, the stopReason check
-		// below; a non-self-executing provider's toolCalls are empty whenever
-		// its stopReason isn't tool_use, so this reordering doesn't change its
-		// behavior.
-		for _, tc := range toolCalls {
-			if _, err := s.st.AppendAssistantToolCall(p.ConversationID, turnID, runID,
-				tc.ID, tc.Name, tc.Input, tc.Metadata, selfExec); err != nil {
-				return s.errorOut(p, runID, turnID, "provider_error",
-					"persist_tool_call", err.Error()), err
-			}
-			emit(p.Sink, SinkToolCall, p.ConversationID, runID, turnID,
-				map[string]any{"toolCallId": tc.ID, "name": tc.Name,
-					"input": json.RawMessage(tc.Input)})
-			var (
-				output    string
-				isErr     bool
-				metadata  json.RawMessage
-				latencyMs int64
-			)
-			if selfExec {
-				output, isErr, metadata = tc.Output, tc.IsError, tc.Metadata
-			} else {
-				execCtx := tools.ExecContext{
-					ConversationID: p.ConversationID, TurnID: turnID, RunID: runID,
-					RetrievalMode: string(p.RetrievalMode), TextbookScope: bookNamesFromResolver(ctx, p),
+		// terminal stop reason as end_turn/error, never tool_use — so its
+		// toolCalls must be dispatched regardless of stopReason. A
+		// non-self-executing provider keeps its exact prior behavior: the loop
+		// only runs when stopReason == "tool_use", so a tool_use content block
+		// that completes under a different terminal reason (e.g. the output
+		// cap) is still silently dropped, as before this task.
+		if selfExec {
+			// claude_code/codex emit two deltas per real tool action sharing one
+			// ID: a "call" delta (Name/Input set) and a later "result" delta
+			// (Output/IsError set). Collapse them into one entry per action
+			// before dispatch, or each action would double-persist as two
+			// assistant_tool_call rows (one with empty input) and two
+			// tool_result rows (one with empty output).
+			toolCalls = mergeSelfExecutingPairs(toolCalls)
+		}
+		if selfExec || stopReason == "tool_use" {
+			for _, tc := range toolCalls {
+				if _, err := s.st.AppendAssistantToolCall(p.ConversationID, turnID, runID,
+					tc.ID, tc.Name, tc.Input, tc.Metadata, selfExec); err != nil {
+					return s.errorOut(p, runID, turnID, "provider_error",
+						"persist_tool_call", err.Error()), err
 				}
-				result, execIsErr, latency, execErr := p.Registry.Execute(ctx, execCtx, tc.Name, tc.Input)
-				if execErr != nil {
-					return s.handleStreamErr(ctx, p, runID, turnID, execErr), nil
+				emit(p.Sink, SinkToolCall, p.ConversationID, runID, turnID,
+					map[string]any{"toolCallId": tc.ID, "name": tc.Name,
+						"input": json.RawMessage(tc.Input)})
+				var (
+					output    string
+					isErr     bool
+					metadata  json.RawMessage
+					latencyMs int64
+				)
+				if selfExec {
+					output, isErr, metadata = tc.Output, tc.IsError, tc.Metadata
+				} else {
+					execCtx := tools.ExecContext{
+						ConversationID: p.ConversationID, TurnID: turnID, RunID: runID,
+						RetrievalMode: string(p.RetrievalMode), TextbookScope: bookNamesFromResolver(ctx, p),
+					}
+					result, execIsErr, latency, execErr := p.Registry.Execute(ctx, execCtx, tc.Name, tc.Input)
+					if execErr != nil {
+						return s.handleStreamErr(ctx, p, runID, turnID, execErr), nil
+					}
+					output, isErr, metadata, latencyMs = result.Output, execIsErr, result.Metadata, latency.Milliseconds()
 				}
-				output, isErr, metadata, latencyMs = result.Output, execIsErr, result.Metadata, latency.Milliseconds()
+				ev, err := s.st.AppendToolResult(p.ConversationID, turnID, runID,
+					tc.ID, tc.Name, output, metadata, isErr, latencyMs, selfExec)
+				if err != nil {
+					return s.errorOut(p, runID, turnID, "provider_error",
+						"persist_tool_result", err.Error()), err
+				}
+				totalToolCalls++
+				errCode := ""
+				if isErr {
+					errCode = errorCodeFromMetadata(metadata)
+				}
+				emit(p.Sink, SinkToolResult, p.ConversationID, runID, turnID,
+					map[string]any{"toolCallId": tc.ID, "name": tc.Name,
+						"isError":   isErr,
+						"errorCode": errCode,
+						"latencyMs": ev.ToolLatencyMs,
+						"summary":   summarize(output, 200)})
 			}
-			ev, err := s.st.AppendToolResult(p.ConversationID, turnID, runID,
-				tc.ID, tc.Name, output, metadata, isErr, latencyMs, selfExec)
-			if err != nil {
-				return s.errorOut(p, runID, turnID, "provider_error",
-					"persist_tool_result", err.Error()), err
-			}
-			totalToolCalls++
-			errCode := ""
-			if isErr {
-				errCode = errorCodeFromMetadata(metadata)
-			}
-			emit(p.Sink, SinkToolResult, p.ConversationID, runID, turnID,
-				map[string]any{"toolCallId": tc.ID, "name": tc.Name,
-					"isError":   isErr,
-					"errorCode": errCode,
-					"latencyMs": ev.ToolLatencyMs,
-					"summary":   summarize(output, 200)})
 		}
 		// A self-executing CLI provider's Stream call is the entire turn, tool
 		// calls included; its own end_turn/error carries the real terminal
@@ -409,6 +421,44 @@ func (s *Service) runLoop(ctx context.Context, p SendParams, runID, turnID, grou
 	// one final turn with tools withheld so it must synthesize an answer from
 	// the tool results already gathered, then complete the run normally.
 	return s.finalizeWithoutTools(ctx, p, runID, turnID, grounding, totalUsage, totalToolCalls, maxIter)
+}
+
+// mergeSelfExecutingPairs collapses a self-executing provider's two-delta-
+// per-call design (a "call" delta carrying Name/Input, paired with a later
+// "result" delta sharing the same ID and carrying Output/IsError) into one
+// entry per real tool action, in call-delta order. Non-self-executing
+// providers never emit a second delta for the same ID — each ToolCall is a
+// single complete request Starshp itself must execute — so this is only
+// called when selfExec is true.
+func mergeSelfExecutingPairs(calls []*provider.ToolCall) []*provider.ToolCall {
+	order := make([]string, 0, len(calls))
+	byID := map[string]*provider.ToolCall{}
+	for _, tc := range calls {
+		merged, ok := byID[tc.ID]
+		if !ok {
+			merged = &provider.ToolCall{ID: tc.ID}
+			byID[tc.ID] = merged
+			order = append(order, tc.ID)
+		}
+		if tc.Name != "" {
+			merged.Name = tc.Name
+		}
+		if tc.Input != nil {
+			merged.Input = tc.Input
+		}
+		if tc.Metadata != nil {
+			merged.Metadata = tc.Metadata
+		}
+		if tc.Output != "" {
+			merged.Output = tc.Output
+			merged.IsError = tc.IsError
+		}
+	}
+	out := make([]*provider.ToolCall, 0, len(order))
+	for _, id := range order {
+		out = append(out, byID[id])
+	}
+	return out
 }
 
 // finalizeWithoutTools runs one last provider turn with the tool catalog
