@@ -16,8 +16,8 @@
 | --- | --- |
 | 1. Provider-layer types | committed |
 | 2. claude_code ChatProvider | committed |
-| 3. codex ChatProvider | in-progress |
-| 4. Factory wiring, startup PATH check, tools: hard-error | todo |
+| 3. codex ChatProvider | committed |
+| 4. Factory wiring, startup PATH check, tools: hard-error | in-progress |
 | 5. Store schema | todo |
 | 6. chat orchestration self-executing branch | todo |
 | 7. appapi wiring | todo |
