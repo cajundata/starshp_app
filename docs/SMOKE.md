@@ -227,3 +227,11 @@ llama3.2` complete, register the Llama 3.2 entry from
 76. [x] **Replay after restart.** Restart the app, reopen the conversation.
     All images replay in position; footer shows sane token counts after the
     next image turn.
+
+## Persona avatars
+
+77. [ ] Each persona in the avatar rail shows a distinct shape+color icon; an unconfigured persona (no `avatar_shape` in its file) still gets one, stable across restarts.
+78. [ ] Message bubbles show the same avatar as the rail for the persona that answered, live and after reopening the conversation.
+79. [ ] Typing `@` shows the same avatar style in the mention autocomplete rows.
+80. [ ] A persona file with an invalid `avatar_shape` (e.g. `avatar_shape: hexagram`) is disabled and named in the startup banner, same as a bad `color` is today.
+81. [ ] Clicking an avatar in the rail pins that persona to the conversation; the active state (ring) moves to the clicked avatar and persists across app restart.
