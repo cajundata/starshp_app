@@ -14,9 +14,9 @@
 
 | Task | Status |
 | --- | --- |
-| 1. Provider-layer types | todo |
-| 2. claude_code ChatProvider | todo |
-| 3. codex ChatProvider | todo |
+| 1. Provider-layer types | committed |
+| 2. claude_code ChatProvider | committed |
+| 3. codex ChatProvider | in-progress |
 | 4. Factory wiring, startup PATH check, tools: hard-error | todo |
 | 5. Store schema | todo |
 | 6. chat orchestration self-executing branch | todo |
