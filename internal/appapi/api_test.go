@@ -125,3 +125,20 @@ func TestCancelMessageNoInFlightIsNoop(t *testing.T) {
 	// Must not panic.
 	api.CancelMessage()
 }
+
+// TestCLIOptionsForUsesConversationWorkspaceAndIDs verifies the pure wiring
+// function that threads stored conversation/persona state into the
+// provider.CLIOptions a claude_code/codex provider needs. Pure and
+// side-effect free, so this is unit-tested without touching provider.New or
+// spawning any subprocess.
+func TestCLIOptionsForUsesConversationWorkspaceAndIDs(t *testing.T) {
+	conv := store.Conversation{ID: "conv1", WorkspacePath: "/repo"}
+	p := persona.Persona{ID: "coder", Model: "cc"}
+	opts := cliOptionsFor(conv.ID, conv, p, nil)
+	if opts.WorkspaceDir != "/repo" {
+		t.Errorf("WorkspaceDir = %q, want /repo", opts.WorkspaceDir)
+	}
+	if opts.ConversationID != "conv1" || opts.PersonaID != "coder" {
+		t.Errorf("opts = %+v, want ConversationID=conv1 PersonaID=coder", opts)
+	}
+}

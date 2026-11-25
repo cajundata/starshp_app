@@ -13,6 +13,48 @@ import (
 	"github.com/cajundata/starshp_app/internal/store"
 )
 
+// TestSendMessageErrorsWhenCLIPersonaHasNoWorkspace exercises SendMessage's
+// deterministic failure path for a claude_code persona with no workspace set:
+// provider.New rejects a claude_code model with an empty CLIOptions.WorkspaceDir
+// before any subprocess is touched (see provider/factory.go), so this is safe
+// to run through SendMessage directly, unlike the success path (see the
+// Safety note in the Task 7 brief).
+func TestSendMessageErrorsWhenCLIPersonaHasNoWorkspace(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "app.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer st.Close()
+	conv, err := st.CreateConversation("")
+	if err != nil {
+		t.Fatalf("CreateConversation: %v", err)
+	}
+	reg := provider.Registry{Models: []provider.ModelInfo{{
+		Display: "Claude Code", ID: "cc", Provider: "claude_code",
+	}}}
+	pdir := filepath.Join(dir, "personas")
+	if err := os.MkdirAll(pdir, 0o755); err != nil {
+		t.Fatalf("mkdir personas: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(pdir, "coder.md"),
+		[]byte("---\nname: Coder\nmodel: cc\n---\nCoder assistant.\n"), 0o644); err != nil {
+		t.Fatalf("write persona: %v", err)
+	}
+	cfg := config.Config{
+		AppDBPath: filepath.Join(dir, "app.db"), LibraryDir: filepath.Join(dir, "library"),
+		PersonaDir: pdir, ModelsConfig: filepath.Join(dir, "m.yaml"),
+	}
+	api := NewAPI(cfg, st, reg, nil)
+	api.Startup(context.Background())
+
+	err = api.SendMessage(conv.ID, "hi", "coder")
+	ae, ok := err.(provider.AppError)
+	if !ok || ae.Code != "config" || !strings.Contains(ae.UserMessage, "No workspace directory set") {
+		t.Errorf("err = %v, want a config AppError mentioning the missing workspace", err)
+	}
+}
+
 // TestSendMessageRemapsLocalUnreachable boots an API wired to a registry
 // containing a single openai_compat model whose base_url points at a TCP
 // address with no listener. The agentic SendMessage surfaces provider errors

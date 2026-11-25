@@ -61,6 +61,16 @@ func (s *Store) ListConversations() ([]Conversation, error) {
 	return out, rows.Err()
 }
 
+// GetConversation returns a single conversation by ID.
+func (s *Store) GetConversation(id string) (Conversation, error) {
+	var c Conversation
+	err := s.db.QueryRow(
+		`SELECT id,title,created_at,updated_at,COALESCE(pinned_model,''),COALESCE(pinned_persona,''),COALESCE(workspace_path,'')
+           FROM conversations WHERE id=?`, id).
+		Scan(&c.ID, &c.Title, &c.CreatedAt, &c.UpdatedAt, &c.PinnedModel, &c.PinnedPersona, &c.WorkspacePath)
+	return c, err
+}
+
 // SetConversationWorkspace records the filesystem workspace a CLI-backed
 // persona operates in for this conversation.
 func (s *Store) SetConversationWorkspace(id, path string) error {

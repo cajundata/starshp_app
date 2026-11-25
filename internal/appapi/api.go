@@ -320,6 +320,19 @@ func (r ragRetriever) Retrieve(ctx context.Context, q string) (string, string, [
 	return res.Context, srcJSON, sources, nil
 }
 
+// cliOptionsFor builds the CLIOptions a claude_code/codex provider needs
+// from the conversation and persona being sent to. Pure and side-effect
+// free, so the wiring from stored conversation state to provider.New's
+// argument is unit-testable without spawning a subprocess.
+func cliOptionsFor(convID string, conv store.Conversation, p persona.Persona, sessions provider.CLISessionStore) provider.CLIOptions {
+	return provider.CLIOptions{
+		WorkspaceDir:   conv.WorkspacePath,
+		Sessions:       sessions,
+		ConversationID: convID,
+		PersonaID:      p.ID,
+	}
+}
+
 // SendMessage runs the agentic loop for one user turn as the named persona.
 // The persona supplies the model, the system prompt, and the tool subset.
 // Assistant output is surfaced through the chat:* event taxonomy (the bubble
@@ -329,12 +342,26 @@ func (a *API) SendMessage(convID, userText, personaID string) error {
 	if rerr != nil {
 		return rerr
 	}
+	conv, err := a.st.GetConversation(convID)
+	if err != nil {
+		return provider.NormalizeError(err)
+	}
 	prov, err := provider.New(a.reg, p.Model, provider.Keys{
 		OpenAI:    a.cfg.OpenAIAPIKey,
 		Anthropic: a.cfg.AnthropicAPIKey,
 		Gemini:    a.cfg.GeminiAPIKey,
-	}, provider.CLIOptions{})
+	}, cliOptionsFor(convID, conv, p, a.st))
 	if err != nil {
+		// provider.New already returns a well-formed AppError for auth/config
+		// failures (e.g. the claude_code/codex "no workspace set" check) —
+		// return it as-is, the same way routePersona's AppError is returned
+		// unwrapped above. NormalizeError's string-sniffing fallback is for
+		// generic errors from provider SDKs, not errors this package already
+		// typed; routing a typed AppError through it would collapse its Code
+		// to "unknown" and prefix its UserMessage with "Unexpected error:".
+		if ae, ok := err.(provider.AppError); ok {
+			return ae
+		}
 		return provider.NormalizeError(err)
 	}
 
@@ -477,6 +504,26 @@ func (a *API) SetConversationPersona(convID, personaID string) error {
 		return provider.NormalizeError(err)
 	}
 	return nil
+}
+
+// PickWorkspaceDirectory opens a native folder picker and records the chosen
+// path as this conversation's workspace, which claude_code/codex personas
+// require (see provider.New's workspace check). An empty path means the
+// user cancelled the dialog — not an error, and nothing is persisted.
+func (a *API) PickWorkspaceDirectory(convID string) (string, error) {
+	path, err := wruntime.OpenDirectoryDialog(a.ctx, wruntime.OpenDialogOptions{
+		Title: "Choose a workspace folder",
+	})
+	if err != nil {
+		return "", provider.NormalizeError(err)
+	}
+	if path == "" {
+		return "", nil // user cancelled the dialog
+	}
+	if err := a.st.SetConversationWorkspace(convID, path); err != nil {
+		return "", provider.NormalizeError(err)
+	}
+	return path, nil
 }
 
 // localRemapErr returns a chat.Send RemapErr closure that upgrades a provider

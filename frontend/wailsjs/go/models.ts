@@ -166,6 +166,7 @@ export namespace store {
 	    updatedAt: number;
 	    pinnedModel: string;
 	    pinnedPersona: string;
+	    workspacePath: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Conversation(source);
@@ -179,6 +180,7 @@ export namespace store {
 	        this.updatedAt = source["updatedAt"];
 	        this.pinnedModel = source["pinnedModel"];
 	        this.pinnedPersona = source["pinnedPersona"];
+	        this.workspacePath = source["workspacePath"];
 	    }
 	}
 	export class Idea {

@@ -106,6 +106,10 @@ export function Personas() {
   return window['go']['appapi']['API']['Personas']();
 }
 
+export function PickWorkspaceDirectory(arg1) {
+  return window['go']['appapi']['API']['PickWorkspaceDirectory'](arg1);
+}
+
 export function ReadLibraryItem(arg1) {
   return window['go']['appapi']['API']['ReadLibraryItem'](arg1);
 }
