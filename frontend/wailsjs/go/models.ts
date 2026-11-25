@@ -69,6 +69,7 @@ export namespace persona {
 	    name: string;
 	    model: string;
 	    color: string;
+	    shape: string;
 	    tools?: string[];
 	    library?: string[];
 	
@@ -82,6 +83,7 @@ export namespace persona {
 	        this.name = source["name"];
 	        this.model = source["model"];
 	        this.color = source["color"];
+	        this.shape = source["shape"];
 	        this.tools = source["tools"];
 	        this.library = source["library"];
 	    }
