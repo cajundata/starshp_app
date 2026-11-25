@@ -19,8 +19,8 @@
 | 3. codex ChatProvider | committed |
 | 4. Factory wiring, startup PATH check, tools: hard-error | committed |
 | 5. Store schema | committed |
-| 6. chat orchestration self-executing branch | in-progress |
-| 7. appapi wiring | todo |
+| 6. chat orchestration self-executing branch | committed |
+| 7. appapi wiring | in-progress |
 | 8. Frontend workspace prompt | todo |
 | 9. Example config, smoke checklist | todo |
 
