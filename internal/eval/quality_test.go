@@ -78,7 +78,7 @@ func TestQualityFixtures(t *testing.T) {
 			prov, err := provider.New(preg, modelID, provider.Keys{
 				OpenAI:    cfg.OpenAIAPIKey,
 				Anthropic: cfg.AnthropicAPIKey,
-			})
+			}, provider.CLIOptions{})
 			if err != nil {
 				t.Skipf("no provider for %s: %v", modelID, err)
 			}

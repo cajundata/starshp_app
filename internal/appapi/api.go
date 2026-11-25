@@ -89,6 +89,7 @@ func NewAPI(cfg config.Config, st *store.Store, reg provider.Registry, ragAdpt *
 	}
 	a.personas = persona.LoadRegistry(cfg.PersonaDir, modelIDs(reg), allToolNames)
 	a.personas = disableUnrenderablePersonas(a.personas, reg)
+	a.personas = disableToolsOnCLIPersonas(a.personas, reg)
 	return a
 }
 
@@ -123,6 +124,24 @@ func disableUnrenderablePersonas(reg persona.Registry, models provider.Registry)
 			continue
 		}
 		kept = append(kept, p)
+	}
+	sort.Slice(issues, func(i, j int) bool { return issues[i].File < issues[j].File })
+	return persona.Registry{Personas: kept, Issues: issues}
+}
+
+func disableToolsOnCLIPersonas(reg persona.Registry, models provider.Registry) persona.Registry {
+	kept := make([]persona.Persona, 0, len(reg.Personas))
+	issues := append([]persona.Issue(nil), reg.Issues...)
+	for _, p := range reg.Personas {
+		m, ok := models.ByID(p.Model)
+		if !ok || len(p.Tools) == 0 || (m.Provider != "claude_code" && m.Provider != "codex") {
+			kept = append(kept, p)
+			continue
+		}
+		issues = append(issues, persona.Issue{
+			File:   p.ID + ".md",
+			Reason: "tools: is not allowed for provider " + m.Provider + " personas",
+		})
 	}
 	sort.Slice(issues, func(i, j int) bool { return issues[i].File < issues[j].File })
 	return persona.Registry{Personas: kept, Issues: issues}
@@ -314,7 +333,7 @@ func (a *API) SendMessage(convID, userText, personaID string) error {
 		OpenAI:    a.cfg.OpenAIAPIKey,
 		Anthropic: a.cfg.AnthropicAPIKey,
 		Gemini:    a.cfg.GeminiAPIKey,
-	})
+	}, provider.CLIOptions{})
 	if err != nil {
 		return provider.NormalizeError(err)
 	}

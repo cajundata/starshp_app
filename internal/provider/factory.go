@@ -15,7 +15,7 @@ type Keys struct {
 }
 
 // New builds the right provider for a model ID using the registry.
-func New(reg Registry, modelID string, keys Keys) (ChatProvider, error) {
+func New(reg Registry, modelID string, keys Keys, cli CLIOptions) (ChatProvider, error) {
 	m, ok := reg.ByID(modelID)
 	if !ok {
 		return nil, fmt.Errorf("unknown model: %s", modelID)
@@ -43,6 +43,16 @@ func New(reg Registry, modelID string, keys Keys) (ChatProvider, error) {
 			return nil, AppError{"auth", "Gemini API key not set.", false}
 		}
 		return NewGemini(keys.Gemini, "", m.OutputsImage()), nil
+	case "claude_code":
+		if cli.WorkspaceDir == "" {
+			return nil, AppError{"config", "No workspace directory set for this conversation. Pin this assistant again to choose one.", false}
+		}
+		return NewClaudeCode(m.ID, cli), nil
+	case "codex":
+		if cli.WorkspaceDir == "" {
+			return nil, AppError{"config", "No workspace directory set for this conversation. Pin this assistant again to choose one.", false}
+		}
+		return NewCodex(m.ID, cli), nil
 	default:
 		return nil, fmt.Errorf("unsupported provider: %s", m.Provider)
 	}

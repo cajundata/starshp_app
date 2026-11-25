@@ -149,3 +149,18 @@ func TestValidateStartupSkipsGeminiKeyWithoutGeminiModels(t *testing.T) {
 		t.Fatalf("issues = %v, no gemini model — no complaint expected", issues)
 	}
 }
+
+func TestValidateStartupReportsMissingClaudeCodeBinary(t *testing.T) {
+	c, _ := goodConfig(t)
+	reg := provider.Registry{Models: []provider.ModelInfo{{ID: "m", Provider: "claude_code"}}}
+	issues := ValidateStartup(c, reg)
+	found := false
+	for _, is := range issues {
+		if strings.Contains(is, "Claude Code CLI") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("issues = %v, want one mentioning the Claude Code CLI", issues)
+	}
+}

@@ -2,6 +2,7 @@ package appapi
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	"github.com/cajundata/starshp_app/internal/config"
@@ -24,6 +25,17 @@ func ValidateStartup(c config.Config, reg provider.Registry) []string {
 	}
 	if needsGeminiKey(reg) && c.GeminiAPIKey == "" {
 		issues = append(issues, "GEMINI_API_KEY is not set (required for the registered Gemini model).")
+	}
+
+	if needsCLIBinary(reg, "claude_code") {
+		if _, err := exec.LookPath("claude"); err != nil {
+			issues = append(issues, "Claude Code CLI (\"claude\") not found on PATH.")
+		}
+	}
+	if needsCLIBinary(reg, "codex") {
+		if _, err := exec.LookPath("codex"); err != nil {
+			issues = append(issues, "Codex CLI (\"codex\") not found on PATH.")
+		}
 	}
 
 	if _, err := os.Stat(c.ModelsConfig); err != nil {
@@ -81,6 +93,15 @@ func needsAnthropicKey(reg provider.Registry) bool {
 func needsGeminiKey(reg provider.Registry) bool {
 	for _, m := range reg.Models {
 		if m.Provider == "gemini" {
+			return true
+		}
+	}
+	return false
+}
+
+func needsCLIBinary(reg provider.Registry, want string) bool {
+	for _, m := range reg.Models {
+		if m.Provider == want {
 			return true
 		}
 	}

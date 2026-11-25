@@ -37,7 +37,7 @@ func TestFactoryOpenAICompatPointsAtBaseURL(t *testing.T) {
 	reg := compatReg("llama3.2", srv.URL, "")
 
 	// Cloud keys are irrelevant for openai_compat; pass empty to prove they're ignored.
-	p, err := New(reg, "llama3.2", Keys{})
+	p, err := New(reg, "llama3.2", Keys{}, CLIOptions{})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestFactoryOpenAICompatHonorsAPIKeyEnv(t *testing.T) {
 	t.Setenv("LM_STUDIO_TOKEN", "lms-secret-42")
 	reg := compatReg("qwen2.5", srv.URL, "LM_STUDIO_TOKEN")
 
-	p, err := New(reg, "qwen2.5", Keys{})
+	p, err := New(reg, "qwen2.5", Keys{}, CLIOptions{})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestFactoryOpenAICompatFallsBackWhenEnvUnset(t *testing.T) {
 	t.Setenv("SOME_UNSET_TOKEN_VAR", "")
 	reg := compatReg("custom", srv.URL, "SOME_UNSET_TOKEN_VAR")
 
-	p, err := New(reg, "custom", Keys{})
+	p, err := New(reg, "custom", Keys{}, CLIOptions{})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestFactoryOpenAICompatFallsBackWhenEnvUnset(t *testing.T) {
 
 func TestNewGeminiFromRegistry(t *testing.T) {
 	reg := Registry{Models: []ModelInfo{{ID: "gemini-3-pro", Provider: "gemini"}}}
-	p, err := New(reg, "gemini-3-pro", Keys{Gemini: "k"})
+	p, err := New(reg, "gemini-3-pro", Keys{Gemini: "k"}, CLIOptions{})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -139,9 +139,36 @@ func TestNewGeminiFromRegistry(t *testing.T) {
 
 func TestNewGeminiRequiresKey(t *testing.T) {
 	reg := Registry{Models: []ModelInfo{{ID: "gemini-3-pro", Provider: "gemini"}}}
-	_, err := New(reg, "gemini-3-pro", Keys{})
+	_, err := New(reg, "gemini-3-pro", Keys{}, CLIOptions{})
 	ae, ok := err.(AppError)
 	if !ok || ae.Code != "auth" {
 		t.Fatalf("err = %v, want AppError{auth}", err)
+	}
+}
+
+func TestNewClaudeCodeRequiresWorkspace(t *testing.T) {
+	reg := Registry{Models: []ModelInfo{{ID: "m", Provider: "claude_code"}}}
+	_, err := New(reg, "m", Keys{}, CLIOptions{})
+	if err == nil {
+		t.Fatal("want error for empty WorkspaceDir, got nil")
+	}
+}
+
+func TestNewClaudeCodeSucceedsWithWorkspace(t *testing.T) {
+	reg := Registry{Models: []ModelInfo{{ID: "m", Provider: "claude_code"}}}
+	p, err := New(reg, "m", Keys{}, CLIOptions{WorkspaceDir: t.TempDir(), Sessions: &fakeSessions{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := p.(SelfExecutingProvider); !ok {
+		t.Error("want a SelfExecutingProvider")
+	}
+}
+
+func TestNewCodexRequiresWorkspace(t *testing.T) {
+	reg := Registry{Models: []ModelInfo{{ID: "m", Provider: "codex"}}}
+	_, err := New(reg, "m", Keys{}, CLIOptions{})
+	if err == nil {
+		t.Fatal("want error for empty WorkspaceDir, got nil")
 	}
 }

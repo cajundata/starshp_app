@@ -77,6 +77,21 @@ func TestDisableUnrenderablePersonas(t *testing.T) {
 	}
 }
 
+func TestDisableToolsOnCLIPersonas(t *testing.T) {
+	reg := persona.Registry{Personas: []persona.Persona{
+		{ID: "coder", Model: "cc", Tools: []string{"safe_math"}},
+		{ID: "clean", Model: "cc"},
+	}}
+	models := provider.Registry{Models: []provider.ModelInfo{{ID: "cc", Provider: "claude_code"}}}
+	out := disableToolsOnCLIPersonas(reg, models)
+	if len(out.Personas) != 1 || out.Personas[0].ID != "clean" {
+		t.Errorf("Personas = %v, want only clean", out.Personas)
+	}
+	if len(out.Issues) != 1 || !strings.Contains(out.Issues[0].Reason, "tools:") {
+		t.Errorf("Issues = %v, want one mentioning tools:", out.Issues)
+	}
+}
+
 func TestTitleFromText(t *testing.T) {
 	if got := titleFromText("  Draft a post on ASC 606  "); got != "Draft a post on ASC 606" {
 		t.Fatalf("got %q", got)
