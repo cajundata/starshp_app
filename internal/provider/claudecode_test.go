@@ -13,10 +13,12 @@ import (
 type fakeRunner struct {
 	lines   []string
 	gotArgs []string
+	gotDir  string
 }
 
-func (f *fakeRunner) Run(ctx context.Context, args []string, stdin string) (<-chan string, error) {
+func (f *fakeRunner) Run(ctx context.Context, args []string, stdin string, dir string) (<-chan string, error) {
 	f.gotArgs = args
+	f.gotDir = dir
 	ch := make(chan string, len(f.lines))
 	for _, l := range f.lines {
 		ch <- l
@@ -181,6 +183,43 @@ func TestClaudeCodeSessionPersistedBeforeLaterStreamFailure(t *testing.T) {
 	}
 }
 
+// Review Focus: WorkspaceDir is properly wired to the subprocess's working
+// directory via cmd.Dir, not left unset when a dir is provided.
+func TestClaudeCodeStreamUsesWorkspaceDirAsSubprocessCwd(t *testing.T) {
+	if os.Getenv("GO_WANT_HELPER_PROCESS") == "1" {
+		// In helper mode, print the current working directory and exit.
+		wd, err := os.Getwd()
+		if err != nil {
+			os.Exit(1)
+		}
+		// Use printf-style to ensure no newline issues.
+		os.Stdout.WriteString(wd)
+		os.Exit(0)
+	}
+	if err := os.Setenv("GO_WANT_HELPER_PROCESS", "1"); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Unsetenv("GO_WANT_HELPER_PROCESS")
+
+	tempDir := t.TempDir()
+	r := execRunner{bin: os.Args[0]}
+	ch, err := r.Run(context.Background(), []string{"-test.run=TestClaudeCodeStreamUsesWorkspaceDirAsSubprocessCwd"}, "", tempDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var output string
+	for line := range ch {
+		output += line
+	}
+
+	// Normalize paths for comparison (Windows can have path variations).
+	output = strings.TrimSpace(output)
+	if output != tempDir {
+		t.Errorf("subprocess cwd = %q, want %q", output, tempDir)
+	}
+}
+
 // Review Focus: cancelling the context must actually kill the subprocess,
 // not leave it running after Starshp reports the run cancelled. Uses the
 // Go stdlib's own TestHelperProcess pattern (see os/exec's tests) so no
@@ -197,7 +236,7 @@ func TestExecRunnerKillsProcessOnContextCancel(t *testing.T) {
 	defer os.Unsetenv("GO_WANT_HELPER_PROCESS")
 	ctx, cancel := context.WithCancel(context.Background())
 	r := execRunner{bin: os.Args[0]}
-	ch, err := r.Run(ctx, []string{"-test.run=TestExecRunnerKillsProcessOnContextCancel"}, "")
+	ch, err := r.Run(ctx, []string{"-test.run=TestExecRunnerKillsProcessOnContextCancel"}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

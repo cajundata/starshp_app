@@ -12,18 +12,22 @@ import (
 // cliRunner abstracts subprocess execution so tests inject canned output
 // instead of spawning a real CLI. Run streams stdout lines on the returned
 // channel (closed when the process exits) and must terminate the process
-// when ctx is cancelled.
+// when ctx is cancelled. dir specifies the working directory for the subprocess;
+// leave empty to inherit the parent's cwd.
 type cliRunner interface {
-	Run(ctx context.Context, args []string, stdin string) (<-chan string, error)
+	Run(ctx context.Context, args []string, stdin string, dir string) (<-chan string, error)
 }
 
 // execRunner is the real cliRunner, spawning the named binary.
 type execRunner struct{ bin string }
 
-func (r execRunner) Run(ctx context.Context, args []string, stdin string) (<-chan string, error) {
+func (r execRunner) Run(ctx context.Context, args []string, stdin string, dir string) (<-chan string, error) {
 	cmd := exec.CommandContext(ctx, r.bin, args...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
+	}
+	if dir != "" {
+		cmd.Dir = dir
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -93,7 +97,7 @@ func (p *claudeCodeProvider) Stream(ctx context.Context, req ChatRequest) (<-cha
 		args = append(args, "--resume", id)
 	}
 	args = append(args, "-p", prompt)
-	lines, err := p.runner.Run(ctx, args, "")
+	lines, err := p.runner.Run(ctx, args, "", p.opts.WorkspaceDir)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +108,10 @@ func (p *claudeCodeProvider) Stream(ctx context.Context, req ChatRequest) (<-cha
 		for raw := range lines {
 			var l claudeCodeLine
 			if err := json.Unmarshal([]byte(raw), &l); err != nil {
-				out <- Delta{Err: fmt.Errorf("claude_code: malformed stream-json line: %w", err)}
+				out <- Delta{Err: fmt.Errorf("claude_code: malformed stream-json line %q: %w", raw, err)}
+				// Drain remaining lines so the subprocess producer goroutine can finish
+				// and cmd.Wait() runs, ensuring the subprocess is properly reaped.
+				go func() { for range lines {} }()
 				return
 			}
 			if l.SessionID != "" {
