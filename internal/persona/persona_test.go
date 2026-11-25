@@ -24,6 +24,7 @@ func TestLoadRegistryValid(t *testing.T) {
 name: Scout
 model: claude-opus-4-8
 color: "#4fb3ff"
+avatar_shape: blob
 tools: [safe_math]
 library: [style-guide]
 ---
@@ -50,6 +51,9 @@ You find opportunities.
 	if p.Color != "#4fb3ff" {
 		t.Errorf("Color = %q", p.Color)
 	}
+	if p.Shape != "blob" {
+		t.Errorf("Shape = %q, want blob", p.Shape)
+	}
 	if len(p.Tools) != 1 || p.Tools[0] != "safe_math" {
 		t.Errorf("Tools = %v", p.Tools)
 	}
@@ -70,6 +74,7 @@ func TestLoadRegistryRejections(t *testing.T) {
 		{"nomodel.md", "---\nname: X\nmodel: nope-9\n---\nbody\n", "unknown model"},
 		{"badtool.md", "---\nname: X\nmodel: gpt-5\ntools: [teleport]\n---\nbody\n", "unknown tool"},
 		{"badcolor.md", "---\nname: X\nmodel: gpt-5\ncolor: \"blurple\"\n---\nbody\n", "invalid color"},
+		{"badshape.md", "---\nname: X\nmodel: gpt-5\navatar_shape: hexagram\n---\nbody\n", "invalid avatar shape"},
 		{"noname.md", "---\nmodel: gpt-5\n---\nbody\n", "name is required"},
 		{"nofm.md", "no frontmatter here\n", "missing frontmatter"},
 		{"Bad Name.md", "---\nname: X\nmodel: gpt-5\n---\nbody\n", "invalid persona id"},
@@ -127,6 +132,18 @@ func TestLoadRegistryAssignsColorWhenOmitted(t *testing.T) {
 	r2 := LoadRegistry(dir, models, toolset)
 	if r2.Personas[0].Color != c {
 		t.Errorf("color not deterministic: %q then %q", c, r2.Personas[0].Color)
+	}
+}
+
+func TestLoadRegistryDefaultsShapeWhenOmitted(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "nameless.md", "---\nname: X\nmodel: gpt-5\n---\nbody\n")
+	r := LoadRegistry(dir, models, toolset)
+	if len(r.Issues) != 0 {
+		t.Fatalf("unexpected issues: %v", r.Issues)
+	}
+	if !ValidShape(r.Personas[0].Shape) {
+		t.Errorf("Shape = %q, not a valid default shape", r.Personas[0].Shape)
 	}
 }
 

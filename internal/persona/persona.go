@@ -25,6 +25,7 @@ type Persona struct {
 	Name    string   `json:"name"`
 	Model   string   `json:"model"`
 	Color   string   `json:"color"`
+	Shape   string   `json:"shape"`
 	Tools   []string `json:"tools,omitempty"`
 	Library []string `json:"library,omitempty"`
 	Prompt  string   `json:"-"`
@@ -60,11 +61,12 @@ func (r Registry) Name(id string) (string, bool) {
 }
 
 type frontmatter struct {
-	Name    string   `yaml:"name"`
-	Model   string   `yaml:"model"`
-	Color   string   `yaml:"color"`
-	Tools   []string `yaml:"tools"`
-	Library []string `yaml:"library"`
+	Name        string   `yaml:"name"`
+	Model       string   `yaml:"model"`
+	Color       string   `yaml:"color"`
+	AvatarShape string   `yaml:"avatar_shape"`
+	Tools       []string `yaml:"tools"`
+	Library     []string `yaml:"library"`
 }
 
 var idRe = regexp.MustCompile(`^[a-z0-9-]+$`)
@@ -146,11 +148,18 @@ func parseFile(dir, filename string, modelOK, toolOK map[string]bool) (Persona, 
 	} else if !ValidColor(color) {
 		return Persona{}, "invalid color"
 	}
+	shape := strings.TrimSpace(fm.AvatarShape)
+	if shape == "" {
+		shape = assignShape(id)
+	} else if !ValidShape(shape) {
+		return Persona{}, "invalid avatar shape"
+	}
 	return Persona{
 		ID:      id,
 		Name:    strings.TrimSpace(fm.Name),
 		Model:   fm.Model,
 		Color:   color,
+		Shape:   shape,
 		Tools:   fm.Tools,
 		Library: fm.Library,
 		Prompt:  body,
