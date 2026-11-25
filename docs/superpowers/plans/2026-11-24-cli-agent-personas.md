@@ -21,8 +21,8 @@
 | 5. Store schema | committed |
 | 6. chat orchestration self-executing branch | committed |
 | 7. appapi wiring | committed |
-| 8. Frontend workspace prompt | in-progress |
-| 9. Example config, smoke checklist | todo |
+| 8. Frontend workspace prompt | committed |
+| 9. Example config, smoke checklist | in-progress |
 
 (todo / in-progress / reviewed / committed — updated immediately after each task so an interrupted session can resume from this table alone. Detailed state also lives in the SDD ledger at `.superpowers/sdd/2026-11-24-cli-agent-personas/progress.md`.)
 
