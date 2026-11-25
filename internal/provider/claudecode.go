@@ -147,17 +147,77 @@ type claudeCodeLine struct {
 	SessionID string `json:"session_id"`
 	Result    string `json:"result"`
 	Message   struct {
-		Content []struct {
-			Type        string          `json:"type"` // "text" | "tool_use" | "tool_result"
-			Text        string          `json:"text"`
-			ID          string          `json:"id"`
-			Name        string          `json:"name"`
-			Input       json.RawMessage `json:"input"`
-			ToolUseID   string          `json:"tool_use_id"`
-			ContentText string          `json:"content"` // tool_result's own text body
-			IsError     bool            `json:"is_error"`
-		} `json:"content"`
+		// Content is raw because the CLIs render it either as an array of
+		// content blocks or, in some cases, as a bare string. Decoded via
+		// decodeCLIContentBlocks — see cliContentBlock.
+		Content json.RawMessage `json:"content"`
 	} `json:"message"`
+}
+
+// cliContentBlock is one element of a CLI line's message.content array,
+// shared by the claude_code and codex adapters (their NDJSON shapes are
+// siblings).
+//
+// Content (a tool_result's own body) is raw rather than a string: the real
+// streams render it either as a plain string or as an array of content
+// blocks, and modeling it as a string made benign polymorphism a fatal turn
+// failure — after the CLI had already edited files on disk. Decode it with
+// decodeCLIContentText.
+type cliContentBlock struct {
+	Type      string          `json:"type"` // "text" | "tool_use" | "tool_result"
+	Text      string          `json:"text"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Input     json.RawMessage `json:"input"`
+	ToolUseID string          `json:"tool_use_id"`
+	Content   json.RawMessage `json:"content"` // tool_result's own body: string or []block
+	IsError   bool            `json:"is_error"`
+}
+
+// decodeCLIContentBlocks tolerantly decodes a line's message.content. An
+// array decodes directly; a bare string becomes a single text block; any
+// other shape yields no blocks. Nothing here errors: a shape this adapter
+// does not recognize must not abort a turn whose side effects already landed.
+func decodeCLIContentBlocks(raw json.RawMessage) []cliContentBlock {
+	if len(raw) == 0 {
+		return nil
+	}
+	var blocks []cliContentBlock
+	if err := json.Unmarshal(raw, &blocks); err == nil {
+		return blocks
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		if s == "" {
+			return nil
+		}
+		return []cliContentBlock{{Type: "text", Text: s}}
+	}
+	return nil
+}
+
+// decodeCLIContentText tolerantly decodes a tool_result's own body: a plain
+// string rides verbatim, an array of content blocks joins its text parts, and
+// any other shape degrades to "" rather than erroring the line.
+func decodeCLIContentText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s
+	}
+	var blocks []cliContentBlock
+	if err := json.Unmarshal(raw, &blocks); err == nil {
+		parts := make([]string, 0, len(blocks))
+		for _, b := range blocks {
+			if b.Text != "" {
+				parts = append(parts, b.Text)
+			}
+		}
+		return strings.Join(parts, "\n")
+	}
+	return ""
 }
 
 func (p *claudeCodeProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Delta, error) {
@@ -194,7 +254,7 @@ func (p *claudeCodeProvider) Stream(ctx context.Context, req ChatRequest) (<-cha
 			}
 			switch l.Type {
 			case "assistant":
-				for _, c := range l.Message.Content {
+				for _, c := range decodeCLIContentBlocks(l.Message.Content) {
 					switch c.Type {
 					case "text":
 						out <- Delta{Text: c.Text}
@@ -204,13 +264,13 @@ func (p *claudeCodeProvider) Stream(ctx context.Context, req ChatRequest) (<-cha
 					}
 				}
 			case "user":
-				for _, c := range l.Message.Content {
+				for _, c := range decodeCLIContentBlocks(l.Message.Content) {
 					if c.Type != "tool_result" {
 						continue
 					}
 					out <- Delta{ToolCall: &ToolCall{
 						ID: c.ToolUseID, Name: pending[c.ToolUseID],
-						Output: c.ContentText, IsError: c.IsError,
+						Output: decodeCLIContentText(c.Content), IsError: c.IsError,
 					}}
 				}
 			case "result":

@@ -34,16 +34,9 @@ type codexLine struct {
 	SessionID string `json:"session_id"`
 	Result    string `json:"result"`
 	Message   struct {
-		Content []struct {
-			Type        string          `json:"type"` // "text" | "tool_use" | "tool_result"
-			Text        string          `json:"text"`
-			ID          string          `json:"id"`
-			Name        string          `json:"name"`
-			Input       json.RawMessage `json:"input"`
-			ToolUseID   string          `json:"tool_use_id"`
-			ContentText string          `json:"content"` // tool_result's own text body
-			IsError     bool            `json:"is_error"`
-		} `json:"content"`
+		// Raw, then tolerantly decoded — see claudecode.go's
+		// decodeCLIContentBlocks and cliContentBlock.
+		Content json.RawMessage `json:"content"`
 	} `json:"message"`
 }
 
@@ -80,7 +73,7 @@ func (p *codexProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Del
 			}
 			switch l.Type {
 			case "assistant":
-				for _, c := range l.Message.Content {
+				for _, c := range decodeCLIContentBlocks(l.Message.Content) {
 					switch c.Type {
 					case "text":
 						out <- Delta{Text: c.Text}
@@ -90,13 +83,13 @@ func (p *codexProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Del
 					}
 				}
 			case "user":
-				for _, c := range l.Message.Content {
+				for _, c := range decodeCLIContentBlocks(l.Message.Content) {
 					if c.Type != "tool_result" {
 						continue
 					}
 					out <- Delta{ToolCall: &ToolCall{
 						ID: c.ToolUseID, Name: pending[c.ToolUseID],
-						Output: c.ContentText, IsError: c.IsError,
+						Output: decodeCLIContentText(c.Content), IsError: c.IsError,
 					}}
 				}
 			case "result":

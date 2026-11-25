@@ -126,6 +126,95 @@ func TestCodexMissingTerminalResultIsAnError(t *testing.T) {
 	}
 }
 
+// Review Focus (I3): mirrors TestClaudeCodeToleratesPolymorphicContentShapes.
+func TestCodexToleratesPolymorphicContentShapes(t *testing.T) {
+	cases := []struct {
+		name       string
+		line       string
+		wantOutput string
+	}{
+		{
+			name:       "tool_result content as a plain string",
+			line:       `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"wrote main.go"}]}}`,
+			wantOutput: "wrote main.go",
+		},
+		{
+			name:       "tool_result content as an array of content blocks",
+			line:       `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"wrote main.go"}]}]}}`,
+			wantOutput: "wrote main.go",
+		},
+		{
+			name: "tool_result content as an unknown shape",
+			line: `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":{"weird":true}}]}}`,
+		},
+		{
+			name: "message.content as a bare string on a user line",
+			line: `{"type":"user","message":{"content":"a bare string"}}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &fakeRunner{lines: []string{
+				`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Write","input":{}}]}}`,
+				tc.line,
+				`{"type":"result","subtype":"success","session_id":"s","result":"done"}`,
+			}}
+			p := newCodexWithRunner("m", CLIOptions{
+				Sessions:       &fakeSessions{},
+				ConversationID: "c",
+				PersonaID:      "p",
+			}, r)
+			ch, _ := p.Stream(context.Background(), ChatRequest{Events: []Event{{Kind: "user_message", Text: "hi"}}})
+			var (
+				done    bool
+				reason  string
+				outputs []string
+			)
+			for d := range ch {
+				if d.Err != nil {
+					t.Fatalf("shape mismatch aborted the turn: %v", d.Err)
+				}
+				if d.ToolCall != nil && d.ToolCall.Output != "" {
+					outputs = append(outputs, d.ToolCall.Output)
+				}
+				if d.Done {
+					done, reason = true, d.StopReason
+				}
+			}
+			if !done || reason != "end_turn" {
+				t.Fatalf("turn did not complete cleanly: done=%v reason=%q", done, reason)
+			}
+			if tc.wantOutput != "" && (len(outputs) != 1 || outputs[0] != tc.wantOutput) {
+				t.Errorf("tool_result outputs = %q, want exactly [%q]", outputs, tc.wantOutput)
+			}
+		})
+	}
+}
+
+// Review Focus (I3): mirrors TestClaudeCodeToleratesBareStringAssistantContent.
+func TestCodexToleratesBareStringAssistantContent(t *testing.T) {
+	r := &fakeRunner{lines: []string{
+		`{"type":"assistant","message":{"content":"plain text reply"}}`,
+		`{"type":"result","subtype":"success","session_id":"s","result":"done"}`,
+	}}
+	p := newCodexWithRunner("m", CLIOptions{
+		Sessions:       &fakeSessions{},
+		ConversationID: "c",
+		PersonaID:      "p",
+	}, r)
+	ch, _ := p.Stream(context.Background(), ChatRequest{Events: []Event{{Kind: "user_message", Text: "hi"}}})
+	var text strings.Builder
+	for d := range ch {
+		if d.Err != nil {
+			t.Fatalf("bare-string assistant content aborted the turn: %v", d.Err)
+		}
+		text.WriteString(d.Text)
+	}
+	if text.String() != "plain text reply" {
+		t.Errorf("text = %q, want %q", text.String(), "plain text reply")
+	}
+}
+
 // Review Focus (I1): mirrors TestClaudeCodePromptIncludesSystemAndGrounding.
 func TestCodexPromptIncludesSystemAndGrounding(t *testing.T) {
 	r := &fakeRunner{lines: []string{`{"type":"result","subtype":"success","session_id":"s","result":"ok"}`}}
