@@ -245,6 +245,10 @@ func (s *Service) runLoop(ctx context.Context, p SendParams, runID, turnID, grou
 	if p.Registry != nil {
 		catalog = p.Registry.Catalog()
 	}
+	selfExec := false
+	if se, ok := p.Provider.(provider.SelfExecutingProvider); ok {
+		selfExec = se.SelfExecutesTools()
+	}
 
 	for iter := 1; iter <= maxIter; iter++ {
 		events, err := s.st.GetProviderReplayEvents(p.ConversationID, runID)
@@ -337,34 +341,44 @@ func (s *Service) runLoop(ctx context.Context, p SendParams, runID, turnID, grou
 		if streamErr != nil {
 			return s.handleStreamErr(ctx, p, runID, turnID, streamErr), nil
 		}
-		if stopReason != "tool_use" {
-			return s.completeRunSuccess(p, runID, turnID, stopReason, totalUsage,
-				lastCall, totalToolCalls, iter)
-		}
-		// Dispatch tool calls sequentially in emitted order.
+		// Dispatch tool calls sequentially in emitted order. A self-executing CLI
+		// provider's single Stream call already represents its whole turn
+		// (including any tool calls it ran internally) and always reports its
+		// terminal stop reason as end_turn/error, never tool_use — so toolCalls
+		// here must be persisted before, not gated by, the stopReason check
+		// below; a non-self-executing provider's toolCalls are empty whenever
+		// its stopReason isn't tool_use, so this reordering doesn't change its
+		// behavior.
 		for _, tc := range toolCalls {
 			if _, err := s.st.AppendAssistantToolCall(p.ConversationID, turnID, runID,
-				tc.ID, tc.Name, tc.Input, tc.Metadata); err != nil {
+				tc.ID, tc.Name, tc.Input, tc.Metadata, selfExec); err != nil {
 				return s.errorOut(p, runID, turnID, "provider_error",
 					"persist_tool_call", err.Error()), err
 			}
 			emit(p.Sink, SinkToolCall, p.ConversationID, runID, turnID,
 				map[string]any{"toolCallId": tc.ID, "name": tc.Name,
 					"input": json.RawMessage(tc.Input)})
-			execCtx := tools.ExecContext{
-				ConversationID: p.ConversationID,
-				TurnID:         turnID,
-				RunID:          runID,
-				RetrievalMode:  string(p.RetrievalMode),
-				TextbookScope:  bookNamesFromResolver(ctx, p),
-			}
-			result, isErr, latency, execErr := p.Registry.Execute(ctx, execCtx, tc.Name, tc.Input)
-			if execErr != nil {
-				// Underlying ctx cancellation surfaced through Execute.
-				return s.handleStreamErr(ctx, p, runID, turnID, execErr), nil
+			var (
+				output    string
+				isErr     bool
+				metadata  json.RawMessage
+				latencyMs int64
+			)
+			if selfExec {
+				output, isErr, metadata = tc.Output, tc.IsError, tc.Metadata
+			} else {
+				execCtx := tools.ExecContext{
+					ConversationID: p.ConversationID, TurnID: turnID, RunID: runID,
+					RetrievalMode: string(p.RetrievalMode), TextbookScope: bookNamesFromResolver(ctx, p),
+				}
+				result, execIsErr, latency, execErr := p.Registry.Execute(ctx, execCtx, tc.Name, tc.Input)
+				if execErr != nil {
+					return s.handleStreamErr(ctx, p, runID, turnID, execErr), nil
+				}
+				output, isErr, metadata, latencyMs = result.Output, execIsErr, result.Metadata, latency.Milliseconds()
 			}
 			ev, err := s.st.AppendToolResult(p.ConversationID, turnID, runID,
-				tc.ID, tc.Name, result.Output, result.Metadata, isErr, latency.Milliseconds())
+				tc.ID, tc.Name, output, metadata, isErr, latencyMs, selfExec)
 			if err != nil {
 				return s.errorOut(p, runID, turnID, "provider_error",
 					"persist_tool_result", err.Error()), err
@@ -372,14 +386,23 @@ func (s *Service) runLoop(ctx context.Context, p SendParams, runID, turnID, grou
 			totalToolCalls++
 			errCode := ""
 			if isErr {
-				errCode = errorCodeFromMetadata(result.Metadata)
+				errCode = errorCodeFromMetadata(metadata)
 			}
 			emit(p.Sink, SinkToolResult, p.ConversationID, runID, turnID,
 				map[string]any{"toolCallId": tc.ID, "name": tc.Name,
 					"isError":   isErr,
 					"errorCode": errCode,
 					"latencyMs": ev.ToolLatencyMs,
-					"summary":   summarize(result.Output, 200)})
+					"summary":   summarize(output, 200)})
+		}
+		// A self-executing CLI provider's Stream call is the entire turn, tool
+		// calls included; its own end_turn/error carries the real terminal
+		// reason, so the run completes now regardless of stopReason's literal
+		// value instead of looping for another Stream call that would re-run
+		// the whole CLI invocation.
+		if selfExec || stopReason != "tool_use" {
+			return s.completeRunSuccess(p, runID, turnID, stopReason, totalUsage,
+				lastCall, totalToolCalls, iter)
 		}
 	}
 	// Iteration budget exhausted. Rather than discard the work, give the model

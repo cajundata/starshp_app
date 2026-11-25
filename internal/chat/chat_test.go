@@ -612,3 +612,55 @@ func TestSend_ImageDeltaWithoutStore_ErrorsRun(t *testing.T) {
 		t.Fatalf("terminal = %q, want provider_error", res.TerminalReason)
 	}
 }
+
+// selfExecProvider is a minimal ChatProvider that also implements
+// provider.SelfExecutingProvider, modeling claude_code/codex: its tool-call
+// deltas already carry Output/IsError because the CLI ran the action itself.
+type selfExecProvider struct {
+	deltas []provider.Delta
+}
+
+func (p *selfExecProvider) Stream(_ context.Context, _ provider.ChatRequest) (<-chan provider.Delta, error) {
+	ch := make(chan provider.Delta, len(p.deltas))
+	for _, d := range p.deltas {
+		ch <- d
+	}
+	close(ch)
+	return ch, nil
+}
+func (p *selfExecProvider) SelfExecutesTools() bool { return true }
+
+func TestRunLoopSkipsRegistryForSelfExecutingProvider(t *testing.T) {
+	st := openStore(t)
+	conv, _ := st.CreateConversation("c")
+	svc := New(st)
+	prov := &selfExecProvider{deltas: []provider.Delta{
+		{ToolCall: &provider.ToolCall{ID: "1", Name: "edit_file", Output: "ok", IsError: false}},
+		{Done: true, StopReason: "end_turn"},
+	}}
+	// Registry is intentionally nil: a non-nil-but-never-called registry
+	// would not prove the skip; nil proves it, since calling Execute on a
+	// nil *tools.Registry panics.
+	_, err := svc.Send(context.Background(), SendParams{
+		ConversationID: conv.ID, UserText: "hi", Provider: prov, Registry: nil,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, _ := st.GetConversationDisplayEvents(conv.ID)
+	var sawResult bool
+	for _, e := range events {
+		if e.Kind == store.EventKindToolResult {
+			sawResult = true
+			if e.Text != "ok" {
+				t.Errorf("tool_result text = %q, want ok", e.Text)
+			}
+			if !e.SelfExecuted {
+				t.Error("SelfExecuted = false on a self-executing provider's tool_result")
+			}
+		}
+	}
+	if !sawResult {
+		t.Error("no tool_result event persisted")
+	}
+}
