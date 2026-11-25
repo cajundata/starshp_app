@@ -2,6 +2,7 @@ package appapi
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -151,6 +152,9 @@ func TestValidateStartupSkipsGeminiKeyWithoutGeminiModels(t *testing.T) {
 }
 
 func TestValidateStartupReportsMissingClaudeCodeBinary(t *testing.T) {
+	if _, err := exec.LookPath("claude"); err == nil {
+		t.Skip("claude is on PATH in this environment; binary-missing path not exercisable here")
+	}
 	c, _ := goodConfig(t)
 	reg := provider.Registry{Models: []provider.ModelInfo{{ID: "m", Provider: "claude_code"}}}
 	issues := ValidateStartup(c, reg)
