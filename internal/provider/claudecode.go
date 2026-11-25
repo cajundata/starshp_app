@@ -111,7 +111,10 @@ func (p *claudeCodeProvider) Stream(ctx context.Context, req ChatRequest) (<-cha
 				out <- Delta{Err: fmt.Errorf("claude_code: malformed stream-json line %q: %w", raw, err)}
 				// Drain remaining lines so the subprocess producer goroutine can finish
 				// and cmd.Wait() runs, ensuring the subprocess is properly reaped.
-				go func() { for range lines {} }()
+				go func() {
+					for range lines {
+					}
+				}()
 				return
 			}
 			if l.SessionID != "" {

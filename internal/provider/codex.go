@@ -68,7 +68,10 @@ func (p *codexProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Del
 				out <- Delta{Err: fmt.Errorf("codex: malformed stream-json line %q: %w", raw, err)}
 				// Drain remaining lines so the subprocess producer goroutine can finish
 				// and cmd.Wait() runs, ensuring the subprocess is properly reaped.
-				go func() { for range lines {} }()
+				go func() {
+					for range lines {
+					}
+				}()
 				return
 			}
 			if l.SessionID != "" {
