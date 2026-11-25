@@ -235,3 +235,15 @@ llama3.2` complete, register the Llama 3.2 entry from
 79. [ ] Typing `@` shows the same avatar style in the mention autocomplete rows.
 80. [ ] A persona file with an invalid `avatar_shape` (e.g. `avatar_shape: hexagram`) is disabled and named in the startup banner, same as a bad `color` is today.
 81. [ ] Clicking an avatar in the rail pins that persona to the conversation; the active state (ring) moves to the clicked avatar and persists across app restart.
+
+## CLI-agent personas
+
+Prereq: `claude` and/or `codex` CLI installed and logged in; a `claude_code`/`codex` model entry in `models.yaml`; a persona pinned to it.
+
+82. [ ] Pinning a CLI-agent persona for the first time shows the workspace prompt and disables Send until a folder is chosen.
+83. [ ] After choosing a workspace, sending a message that asks the assistant to create a file actually creates it in the chosen folder.
+84. [ ] The file-creation tool call renders in the chat thread using the same tool-call bubble style as `safe_math`/`search_textbook`.
+85. [ ] A follow-up message in the same conversation references the first file without re-explaining it — confirms native session resume, not transcript replay.
+86. [ ] Closing and reopening the conversation keeps the workspace path (no re-prompt) and the persona can still be used.
+87. [ ] A persona file with both `tools:` and a `claude_code`/`codex` model is disabled and named in the startup banner.
+88. [ ] Renaming the `claude` binary so it's not on PATH produces a startup-banner issue naming it; renaming it back and relaunching clears the issue.

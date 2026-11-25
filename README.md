@@ -282,6 +282,28 @@ send time (for example, its file was deleted mid-session) is a hard
 another persona, since that would attribute output to an assistant the
 operator never chose.
 
+### CLI-agent personas
+
+Starshp supports `provider: claude_code` and `provider: codex` to route a
+persona's requests through the installed CLI instead of a hosted API. The CLI
+subprocess runs with full permissions — file system access, shell commands,
+everything. No API key is needed in `.env`; the CLI must be installed on your
+OS and logged in separately (`claude login`, etc.). Each conversation picks a
+workspace folder on first send, stored with the persona for that conversation.
+Closing and reopening the conversation resumes the same workspace and session
+without re-prompting.
+
+**`tools:` becomes a hard error on CLI-agent models.** The persona's tool
+whitelist is incompatible with agentic passthrough — the CLI edits files and
+runs commands directly, unrestricted. Tool subsetting remains available on
+`anthropic`/`openai`/`gemini` personas.
+
+Permissions for CLI-agent conversations run fully unrestricted — there is no
+sandboxing beyond the user's own file-system permissions. This is by design:
+the value of agent CLI passthrough is that it can do real work (create files,
+run tests, commit code, etc.). Use CLI-agent personas only in workspaces and
+projects you trust completely.
+
 ## Running
 
 ```bash

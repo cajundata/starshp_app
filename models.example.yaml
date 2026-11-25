@@ -87,6 +87,20 @@ models:
     max_context: 1048576
 
   # ---------------------------------------------------------------------------
+  # CLI-agent personas (agentic pass-through via claude_code / codex CLIs).
+  # No API key needed. The CLI must be installed on your OS and logged in
+  # separately (e.g., `claude login`). Permissions run fully unrestricted
+  # — the CLI subprocess has access to files and can run arbitrary commands
+  # for real. Each conversation picks a workspace folder on first send.
+  # ---------------------------------------------------------------------------
+  - display: Claude Code (Opus)
+    id: claude-opus-4-7
+    provider: claude_code
+  - display: Codex (GPT-5.4)
+    id: gpt-5.4-2026-03-05
+    provider: codex
+
+  # ---------------------------------------------------------------------------
   # Local model via Ollama (https://ollama.com).
   # Install Ollama on your OS, run `ollama pull llama3.2`, then uncomment:
   # ---------------------------------------------------------------------------
