@@ -73,7 +73,12 @@ function updateWorkspacePrompt() {
   const persona = personaById(pinnedPersonaId)
   const needsWorkspace = !!persona && isCLIProvider(persona.model) && !activeConvWorkspacePath
   workspacePrompt.classList.toggle('hidden', !needsWorkspace)
-  sendBtn.disabled = needsWorkspace
+  // sendBtn is dual-purpose: while `streaming` it is the Stop button. Opening
+  // or switching conversations is not blocked mid-run, so disabling it here
+  // would make Stop unclickable while an unrestricted CLI agent is still
+  // running. Only gate Send. The finally block in send() re-runs this once
+  // streaming ends, so the gate is reapplied for the conversation in view.
+  if (!streaming) sendBtn.disabled = needsWorkspace
 }
 
 chooseWorkspaceBtn.onclick = async () => {
@@ -619,6 +624,10 @@ async function send() {
     streaming = false
     sendBtn.textContent = 'Send ▸'
     sendBtn.classList.remove('streaming')
+    // Reapply the workspace gate now that sendBtn is the Send button again:
+    // updateWorkspacePrompt() deliberately leaves `disabled` alone while
+    // streaming, so the conversation in view may have gone unevaluated.
+    updateWorkspacePrompt()
     // If the chat:usage event never arrived (cancel, SDK gap, error), mark
     // the last-known footer entry stale so the user sees a ~ marker. Only
     // do this if the operator is still looking at the conversation this
