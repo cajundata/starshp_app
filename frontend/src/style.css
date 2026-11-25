@@ -78,7 +78,7 @@ body { font-family: system-ui, sans-serif; }
    persona registry; one rule set, parameterized — no generated stylesheet. */
 .msg.assistant { --persona-color: #8a8a90; border-left: 3px solid var(--persona-color); padding-left: 9px; }
 .msg-attrib { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; font-size: 11px; }
-.persona-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--persona-color); }
+.msg-attrib svg, #mentionPopup .mention-item svg { flex: none; border-radius: 4px; }
 .persona-name { color: var(--persona-color); font-weight: 600; }
 .model-chip { color: #6f6f76; background: #16161a; border: 1px solid #2b2b30; border-radius: 999px;
   padding: 1px 7px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 10px;
@@ -161,12 +161,6 @@ body { font-family: system-ui, sans-serif; }
   font-size: 13px;
 }
 #mentionPopup .mention-item.sel { background: #2b2b30; }
-#mentionPopup .mention-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex: none;
-}
 #mentionPopup .mention-id {
   color: #8a8a92;
   font-family: ui-monospace, monospace;

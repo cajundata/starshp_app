@@ -2,6 +2,7 @@ import './style.css'
 import * as App from '../wailsjs/go/appapi/API'
 import { EventsOn } from '../wailsjs/runtime/runtime'
 import { initPipeline, refreshReviewsDue } from './pipeline'
+import { renderAvatar } from './avatar'
 
 let activeConv: string | null = null
 let streaming = false
@@ -19,7 +20,7 @@ function modelMaxContext(modelID: string, models: { id: string; maxContext?: num
 
 let cachedModels: { id: string; display?: string; maxContext?: number }[] = []
 
-type PersonaInfo = { id: string; name: string; model: string; color: string }
+type PersonaInfo = { id: string; name: string; model: string; color: string; shape: string }
 let cachedPersonas: PersonaInfo[] = []
 
 const NEUTRAL_COLOR = '#8a8a90'
@@ -237,6 +238,7 @@ function applyAttribution(b: RunBubble, personaId: string, modelId: string) {
   if (personaId) {
     const dot = document.createElement('span')
     dot.className = 'persona-dot'
+    dot.innerHTML = renderAvatar(p?.shape || 'circle', p?.color || NEUTRAL_COLOR, 18)
     const name = document.createElement('span')
     name.className = 'persona-name'
     name.textContent = p?.name || personaId
@@ -892,7 +894,7 @@ function updateMentionPopup() {
   if (mentionSel >= mentionMatches.length) mentionSel = 0
   mentionPopup.innerHTML = mentionMatches.map((p, i) =>
     `<div class="mention-item${i === mentionSel ? ' sel' : ''}" data-id="${p.id}">` +
-    `<span class="mention-dot" style="background:${p.color}"></span>` +
+    renderAvatar(p.shape, p.color, 16) +
     `<span>${p.name}</span><span class="mention-id">@${p.id}</span></div>`
   ).join('')
   mentionPopup.classList.remove('hidden')
