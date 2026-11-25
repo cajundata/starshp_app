@@ -93,6 +93,14 @@ models:
   # — the CLI subprocess has access to files and can run arbitrary commands
   # for real. Each conversation picks a workspace folder on first send.
   #
+  # `id` here is passed verbatim to the CLI's --model flag — it must be a
+  # value the CLI itself recognizes, NOT necessarily the same id: used by
+  # the direct-API entries above. It must also be unique across the whole
+  # registry even when it names "the same" underlying model: LoadRegistry
+  # rejects a duplicate id outright, because a persona can only reference
+  # one entry by id, and reusing an id already claimed by the direct-API
+  # entry above would make this CLI entry permanently unreachable.
+  #
   # EXPERIMENTAL: neither adapter has been smoke-tested against a real CLI
   # binary. `codex` in particular is UNVERIFIED — its flags and its JSON
   # output shape were never checked against a real `codex` executable and may
@@ -100,10 +108,10 @@ models:
   # message rather than silently returning an empty reply.
   # ---------------------------------------------------------------------------
   - display: Claude Code (Opus)
-    id: claude-opus-4-7
+    id: claude-code-opus
     provider: claude_code
   - display: Codex (GPT-5.4)
-    id: gpt-5.4-2026-03-05
+    id: codex-gpt-5.4
     provider: codex
 
   # ---------------------------------------------------------------------------

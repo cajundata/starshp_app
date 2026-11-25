@@ -48,7 +48,12 @@ func LoadRegistry(path string) (Registry, error) {
 			r.Models[i].OutputModalities = []string{"text"}
 		}
 	}
+	seen := make(map[string]bool, len(r.Models))
 	for _, m := range r.Models {
+		if seen[m.ID] {
+			return Registry{}, fmt.Errorf("model %s: duplicate id — model ids must be unique across the whole registry, even across providers (ByID returns only the first match, so a later entry with the same id would be silently unreachable)", m.ID)
+		}
+		seen[m.ID] = true
 		if err := validateModalities(m.ID, "input_modalities", m.InputModalities); err != nil {
 			return Registry{}, err
 		}

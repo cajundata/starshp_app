@@ -383,3 +383,30 @@ func TestLoadRegistryRejectsBaseURLOnClaudeCodeAndCodex(t *testing.T) {
 		}
 	}
 }
+
+// TestLoadRegistryRejectsDuplicateIDs guards against the exact failure mode
+// a duplicate id silently causes: ByID returns the first match, so a second
+// entry reusing an id already claimed by an earlier provider (e.g. the same
+// model exposed once via a direct API provider and once via claude_code/
+// codex) becomes permanently unreachable with no warning. Mirrors
+// persona.LoadRegistry's existing duplicate-id rejection.
+func TestLoadRegistryRejectsDuplicateIDs(t *testing.T) {
+	p := writeRegistry(t, `models:
+  - display: Claude Opus 4.7
+    id: claude-opus-4-7
+    provider: anthropic
+  - display: Claude Code (Opus)
+    id: claude-opus-4-7
+    provider: claude_code
+`)
+	_, err := LoadRegistry(p)
+	if err == nil {
+		t.Fatal("expected error for duplicate model id, got nil")
+	}
+	if !strings.Contains(err.Error(), "claude-opus-4-7") {
+		t.Errorf("error %q does not name the duplicated id", err)
+	}
+	if !strings.Contains(err.Error(), "duplicate") {
+		t.Errorf("error %q does not say \"duplicate\"", err)
+	}
+}
