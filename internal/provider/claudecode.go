@@ -161,7 +161,7 @@ type claudeCodeLine struct {
 }
 
 func (p *claudeCodeProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Delta, error) {
-	prompt := newestUserMessage(req.Events)
+	prompt := cliPrompt(req)
 	args := []string{"--output-format", "stream-json", "--verbose",
 		"--dangerously-skip-permissions", "--model", p.modelID}
 	if id, ok, _ := p.opts.Sessions.GetCLISession(p.opts.ConversationID, p.opts.PersonaID); ok && id != "" {
@@ -245,6 +245,41 @@ func awaitCLIExit(done <-chan error) error {
 		return nil
 	}
 	return <-done
+}
+
+// cliPrompt composes the single prompt string a CLI agent receives: the
+// persona's own instructions and the pre-turn textbook grounding block folded
+// in front of the newest user message, as a clearly delimited preamble.
+//
+// A CLI agent gets one prompt argument and nothing else — there is no
+// verified flag for injecting a system prompt or extra context, and guessing
+// one would be worse than folding the text in. Without this, a CLI-backed
+// persona's markdown-authored instructions never reached the CLI at all, and
+// the grounding_ready event claimed sources the CLI never saw.
+//
+// When neither is set the prompt stays the bare user message, so no preamble
+// scaffolding appears in the common ungrounded, no-system-prompt case.
+func cliPrompt(req ChatRequest) string {
+	user := newestUserMessage(req.Events)
+	system := strings.TrimSpace(req.System)
+	grounding := strings.TrimSpace(req.Grounding)
+	if system == "" && grounding == "" {
+		return user
+	}
+	var b strings.Builder
+	if system != "" {
+		b.WriteString("=== System instructions ===\n")
+		b.WriteString(system)
+		b.WriteString("\n\n")
+	}
+	if grounding != "" {
+		b.WriteString("=== Textbook context for this turn ===\n")
+		b.WriteString(grounding)
+		b.WriteString("\n\n")
+	}
+	b.WriteString("=== User message ===\n")
+	b.WriteString(user)
+	return b.String()
 }
 
 // newestUserMessage returns the text of the last user_message in events —

@@ -48,7 +48,7 @@ type codexLine struct {
 }
 
 func (p *codexProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Delta, error) {
-	prompt := newestUserMessage(req.Events)
+	prompt := cliPrompt(req)
 	args := []string{"exec", "--json", "--model", p.modelID, "--sandbox", "danger-full-access"}
 	if id, ok, _ := p.opts.Sessions.GetCLISession(p.opts.ConversationID, p.opts.PersonaID); ok && id != "" {
 		args = append(args, "--resume", id)

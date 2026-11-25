@@ -126,6 +126,45 @@ func TestCodexMissingTerminalResultIsAnError(t *testing.T) {
 	}
 }
 
+// Review Focus (I1): mirrors TestClaudeCodePromptIncludesSystemAndGrounding.
+func TestCodexPromptIncludesSystemAndGrounding(t *testing.T) {
+	r := &fakeRunner{lines: []string{`{"type":"result","subtype":"success","session_id":"s","result":"ok"}`}}
+	sessions := &fakeSessions{sessions: map[string]string{"c|p": "s"}}
+	p := newCodexWithRunner("m", CLIOptions{Sessions: sessions, ConversationID: "c", PersonaID: "p"}, r)
+	ch, _ := p.Stream(context.Background(), ChatRequest{
+		System:    "You are Ada, a terse accounting tutor.",
+		Grounding: "[textbook] Chapter 3: revenue is recognized when earned.",
+		Events:    []Event{{Kind: "user_message", Text: "when do I book revenue?"}},
+	})
+	for range ch {
+	}
+	prompt := r.gotArgs[len(r.gotArgs)-1]
+	for _, want := range []string{
+		"You are Ada, a terse accounting tutor.",
+		"[textbook] Chapter 3: revenue is recognized when earned.",
+		"when do I book revenue?",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt %q missing %q", prompt, want)
+		}
+	}
+}
+
+// Review Focus (I1): mirrors the claude_code bare-prompt regression guard.
+func TestCodexPromptIsBareUserMessageWithoutSystemOrGrounding(t *testing.T) {
+	r := &fakeRunner{lines: []string{`{"type":"result","subtype":"success","session_id":"s","result":"ok"}`}}
+	sessions := &fakeSessions{sessions: map[string]string{"c|p": "s"}}
+	p := newCodexWithRunner("m", CLIOptions{Sessions: sessions, ConversationID: "c", PersonaID: "p"}, r)
+	ch, _ := p.Stream(context.Background(), ChatRequest{
+		Events: []Event{{Kind: "user_message", Text: "just this"}},
+	})
+	for range ch {
+	}
+	if got := r.gotArgs[len(r.gotArgs)-1]; got != "just this" {
+		t.Errorf("prompt = %q, want the bare user message %q", got, "just this")
+	}
+}
+
 // Review Focus (C1): mirrors TestClaudeCodeSurfacesRunnerExitErrorAsDeltaErr.
 func TestCodexSurfacesRunnerExitErrorAsDeltaErr(t *testing.T) {
 	r := &fakeRunner{done: errors.New("codex: exit status 1: not authenticated")}

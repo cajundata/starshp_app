@@ -197,6 +197,50 @@ func TestClaudeCodeOnlyPassesNewestUserMessage(t *testing.T) {
 	}
 }
 
+// Review Focus (I1): the persona's own system prompt and the pre-turn RAG
+// grounding block must actually reach the CLI. Both were dropped entirely
+// before this fix — and because runPreTurnRetrieval still emitted
+// grounding_ready, the UI claimed the turn was grounded in N sources that
+// were never sent.
+func TestClaudeCodePromptIncludesSystemAndGrounding(t *testing.T) {
+	r := &fakeRunner{lines: []string{`{"type":"result","subtype":"success","session_id":"s","result":"ok"}`}}
+	sessions := &fakeSessions{sessions: map[string]string{"c|p": "s"}}
+	p := newClaudeCodeWithRunner("m", CLIOptions{Sessions: sessions, ConversationID: "c", PersonaID: "p"}, r)
+	ch, _ := p.Stream(context.Background(), ChatRequest{
+		System:    "You are Ada, a terse accounting tutor.",
+		Grounding: "[textbook] Chapter 3: revenue is recognized when earned.",
+		Events:    []Event{{Kind: "user_message", Text: "when do I book revenue?"}},
+	})
+	for range ch {
+	}
+	prompt := r.gotArgs[len(r.gotArgs)-1]
+	for _, want := range []string{
+		"You are Ada, a terse accounting tutor.",
+		"[textbook] Chapter 3: revenue is recognized when earned.",
+		"when do I book revenue?",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt %q missing %q", prompt, want)
+		}
+	}
+}
+
+// Review Focus (I1): with no system prompt and no grounding, the prompt stays
+// exactly the bare newest user message — no preamble scaffolding leaks in.
+func TestClaudeCodePromptIsBareUserMessageWithoutSystemOrGrounding(t *testing.T) {
+	r := &fakeRunner{lines: []string{`{"type":"result","subtype":"success","session_id":"s","result":"ok"}`}}
+	sessions := &fakeSessions{sessions: map[string]string{"c|p": "s"}}
+	p := newClaudeCodeWithRunner("m", CLIOptions{Sessions: sessions, ConversationID: "c", PersonaID: "p"}, r)
+	ch, _ := p.Stream(context.Background(), ChatRequest{
+		Events: []Event{{Kind: "user_message", Text: "just this"}},
+	})
+	for range ch {
+	}
+	if got := r.gotArgs[len(r.gotArgs)-1]; got != "just this" {
+		t.Errorf("prompt = %q, want the bare user message %q", got, "just this")
+	}
+}
+
 // Review Focus: session ID must be persisted as soon as it's known, even if
 // the stream fails on a later line — a mid-turn crash must not lose the
 // session the CLI already established.
