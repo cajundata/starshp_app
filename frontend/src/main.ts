@@ -47,7 +47,7 @@ function updateFooter() {
   const occ = (Number.isFinite(u.lastInput) && Number.isFinite(u.lastOutput))
     ? u.lastInput + u.lastOutput
     : u.input
-  const persona = personaSel.selectedOptions[0]?.text || ''
+  const persona = cachedPersonas.find(p => p.id === pinnedPersonaId)?.name || ''
   const who = persona ? ` · ${persona}` : ''
   el.textContent = `context ${prefix}${fmt(occ)}${denom} · this turn ${fmt(u.input)}→${fmt(u.output)} · cache ${fmt(u.cached)}${who}`
   el.classList.remove('hidden')
@@ -56,7 +56,8 @@ function updateFooter() {
 const $ = (id: string) => document.getElementById(id) as HTMLElement
 const thread = $('thread')
 const input = $('input') as HTMLTextAreaElement
-const personaSel = $('personaSel') as HTMLSelectElement
+const personaRail = $('personaRail') as HTMLDivElement
+let pinnedPersonaId = ''
 const sendBtn = $('sendBtn') as HTMLButtonElement
 const mentionPopup = $('mentionPopup') as HTMLDivElement
 
@@ -494,11 +495,10 @@ async function openConversation(id: string) {
   for (const b of runBubbles.values()) attachRunCopy(b)
   const convs = (await App.ListConversations()) || []
   const c = convs.find(x => x.id === id)
-  if (c && c.pinnedPersona) {
-    if (Array.from(personaSel.options).some(o => o.value === c.pinnedPersona)) {
-      personaSel.value = c.pinnedPersona
-    }
+  if (c && c.pinnedPersona && cachedPersonas.some(p => p.id === c.pinnedPersona)) {
+    pinnedPersonaId = c.pinnedPersona
   }
+  renderPersonaRail()
   updateFooter()
   await loadConversations()
 }
@@ -508,24 +508,41 @@ async function newChat() {
   await openConversation(c.id)
 }
 
+function renderPersonaRail() {
+  personaRail.innerHTML = cachedPersonas.map(p =>
+    `<button type="button" class="avatar-btn${p.id === pinnedPersonaId ? ' active' : ''}" data-id="${p.id}" title="${p.name}">` +
+    renderAvatar(p.shape, p.color, 28) +
+    `</button>`
+  ).join('')
+}
+
 async function loadMeta() {
   cachedModels = (await App.Models()) || []
   cachedPersonas = (await App.Personas()) || []
-  personaSel.innerHTML = cachedPersonas
-    .map(p => `<option value="${p.id}">${p.name}</option>`)
-    .join('')
+  if (!pinnedPersonaId || !cachedPersonas.some(p => p.id === pinnedPersonaId)) {
+    pinnedPersonaId = cachedPersonas[0]?.id || ''
+  }
+  renderPersonaRail()
 }
+
+personaRail.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('.avatar-btn') as HTMLElement | null
+  if (!btn?.dataset.id || streaming) return
+  pinnedPersonaId = btn.dataset.id
+  renderPersonaRail()
+  if (activeConv) void App.SetConversationPersona(activeConv, pinnedPersonaId)
+})
 
 async function send() {
   if (streaming || !input.value.trim()) return
   if (!activeConv) await newChat()
   // Capture the target conversation and persona before the first await. Neither
   // indexing nor the agentic run disables the sidebar or the persona picker, and
-  // a run can take a minute — so any later read of activeConv/personaSel.value
+  // a run can take a minute — so any later read of activeConv/pinnedPersonaId
   // could pick up whatever the operator clicked to next, and we would pin and
   // send against the wrong conversation.
   const conv = activeConv!
-  const pid = personaSel.value
+  const pid = pinnedPersonaId
   const idxStatus = addMsg('assistant', 'Preparing textbook context…')
   ragStatusEl = idxStatus
   try {
