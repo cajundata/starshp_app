@@ -241,9 +241,9 @@ far`. That turn is answered by the Gemini persona; the next unmentioned
 Prereq: `claude` and/or `codex` CLI installed and logged in; a `claude_code`/`codex` model entry in `models.yaml`; a persona pinned to it.
 
 82. [x] Pinning a CLI-agent persona for the first time shows the workspace prompt and disables Send until a folder is chosen.
-83. [ ] After choosing a workspace, sending a message that asks the assistant to create a file actually creates it in the chosen folder.
-84. [ ] The file-creation tool call renders in the chat thread using the same tool-call bubble style as `safe_math`/`search_textbook`.
-85. [ ] A follow-up message in the same conversation references the first file without re-explaining it — confirms native session resume, not transcript replay.
-86. [ ] Closing and reopening the conversation keeps the workspace path (no re-prompt) and the persona can still be used.
+83. [x] After choosing a workspace, sending a message that asks the assistant to create a file actually creates it in the chosen folder.
+84. [x] The file-creation tool call renders in the chat thread using the same tool-call bubble style as `safe_math`/`search_textbook`.
+85. [x] A follow-up message in the same conversation references the first file without re-explaining it — confirms native session resume, not transcript replay.
+86. [x] Closing and reopening the conversation keeps the workspace path (no re-prompt) and the persona can still be used.
 87. [ ] A persona file with both `tools:` and a `claude_code`/`codex` model is disabled and named in the startup banner.
 88. [ ] Renaming the `claude` binary so it's not on PATH produces a startup-banner issue naming it; renaming it back and relaunching clears the issue.
