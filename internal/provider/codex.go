@@ -50,6 +50,16 @@ package provider
 // permissions rather than taking one of its own, so --sandbox is only ever
 // passed on a first turn.
 //
+// PROMPT itself is CONFIRMED to silently truncate at the first newline when
+// passed as a positional argv argument — reproduced directly against a real
+// binary, both via Git Bash and native PowerShell (ruling out shell-specific
+// quoting as the cause), with a multi-line prompt always returning only its
+// first line to the model. The fix, also CONFIRMED against a real binary:
+// pass "-" as PROMPT and send the real (untruncated) text over stdin —
+// codex's own "Reading additional input from stdin..." log line exists for
+// exactly this, and a piped multi-line stdin prompt executes correctly,
+// persona system instructions included.
+//
 // One more confirmed, easily-missed detail: codex's own stderr logging
 // (Rust `tracing` output, e.g. "ERROR codex_core::session::session: failed
 // to load skill ...") was observed interleaved with the terminal's view of
@@ -143,14 +153,23 @@ func (p *codexProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Del
 	// Notably it has no --sandbox flag at all — a resumed turn reuses the
 	// original session's sandbox permissions (set via --sandbox on the
 	// first turn below) rather than taking one itself.
+	//
+	// PROMPT is passed as "-" and the real prompt text goes over stdin
+	// instead. CONFIRMED against a real binary: codex exec's positional
+	// PROMPT argument truncates silently at the first newline — a persona
+	// system prompt folded into that argument never got past its own first
+	// line, and the model replied asking for "the real instructions"
+	// instead of running the task. codex's own "Reading additional input
+	// from stdin..." log line exists for exactly this: "-" tells it to read
+	// the (untruncated) prompt from stdin.
 	args := []string{"exec"}
 	if id, ok, _ := p.opts.Sessions.GetCLISession(p.opts.ConversationID, p.opts.PersonaID); ok && id != "" {
-		args = append(args, "resume", "--json", "--model", p.modelID, "--skip-git-repo-check", id, prompt)
+		args = append(args, "resume", "--json", "--model", p.modelID, "--skip-git-repo-check", id, "-")
 	} else {
 		args = append(args, "--json", "--model", p.modelID, "--sandbox", "danger-full-access",
-			"--skip-git-repo-check", prompt)
+			"--skip-git-repo-check", "-")
 	}
-	lines, done, err := p.runner.Run(ctx, args, "", p.opts.WorkspaceDir)
+	lines, done, err := p.runner.Run(ctx, args, prompt, p.opts.WorkspaceDir)
 	if err != nil {
 		return nil, err
 	}

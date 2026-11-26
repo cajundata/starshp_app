@@ -97,8 +97,44 @@ func TestCodexStreamResumesExistingSessionViaSubcommand(t *testing.T) {
 	if !foundID {
 		t.Errorf("gotArgs = %v, want session id thread-old as the second-to-last positional arg (before the prompt)", r.gotArgs)
 	}
-	if got := r.gotArgs[len(r.gotArgs)-1]; got != "hi again" {
-		t.Errorf("last arg = %q, want the follow-up prompt", got)
+	// The PROMPT positional is "-" (read from stdin) — see
+	// TestCodexStreamPassesPromptViaStdinNotArgv for why.
+	if got := r.gotArgs[len(r.gotArgs)-1]; got != "-" {
+		t.Errorf("last arg = %q, want \"-\" (prompt goes via stdin)", got)
+	}
+	if r.gotStdin != "hi again" {
+		t.Errorf("stdin = %q, want the follow-up prompt", r.gotStdin)
+	}
+}
+
+// codex exec's positional PROMPT argument is CONFIRMED to truncate at the
+// first newline — verified against a real binary via `codex exec --json
+// --model <m> --sandbox danger-full-access --skip-git-repo-check "<multi-
+// line text>"`, which always returned only the first line to the model
+// (e.g. a prompt starting "=== System instructions ===\n..." got the reply
+// "I only received the heading"). A real binary also confirms the fix: pass
+// "-" as PROMPT and the full text via stdin — `codex exec ... -` piped from
+// multi-line stdin executes the complete task, including persona system
+// instructions that were previously lost after the first line.
+func TestCodexStreamPassesPromptViaStdinNotArgv(t *testing.T) {
+	r := &fakeRunner{lines: []string{`{"type":"turn.completed"}`}}
+	p := newCodexWithRunner("m", CLIOptions{Sessions: &fakeSessions{}, ConversationID: "c", PersonaID: "p"}, r)
+	ch, _ := p.Stream(context.Background(), ChatRequest{
+		System: "line one\nline two",
+		Events: []Event{{Kind: "user_message", Text: "do the task"}},
+	})
+	for range ch {
+	}
+	if got := r.gotArgs[len(r.gotArgs)-1]; got != "-" {
+		t.Errorf("last arg = %q, want \"-\" so codex reads the prompt from stdin instead of argv", got)
+	}
+	for _, a := range r.gotArgs {
+		if strings.Contains(a, "\n") {
+			t.Errorf("gotArgs contains a multi-line argument %q — codex exec truncates PROMPT at the first newline", a)
+		}
+	}
+	if !strings.Contains(r.gotStdin, "line one") || !strings.Contains(r.gotStdin, "line two") || !strings.Contains(r.gotStdin, "do the task") {
+		t.Errorf("stdin = %q, want the full composed multi-line prompt", r.gotStdin)
 	}
 }
 
@@ -381,7 +417,7 @@ func TestCodexPromptIncludesSystemAndGrounding(t *testing.T) {
 	})
 	for range ch {
 	}
-	prompt := r.gotArgs[len(r.gotArgs)-1]
+	prompt := r.gotStdin
 	for _, want := range []string{
 		"You are Ada, a terse accounting tutor.",
 		"[textbook] Chapter 3: revenue is recognized when earned.",
@@ -403,8 +439,8 @@ func TestCodexPromptIsBareUserMessageWithoutSystemOrGrounding(t *testing.T) {
 	})
 	for range ch {
 	}
-	if got := r.gotArgs[len(r.gotArgs)-1]; got != "just this" {
-		t.Errorf("prompt = %q, want the bare user message %q", got, "just this")
+	if got := r.gotStdin; got != "just this" {
+		t.Errorf("stdin = %q, want the bare user message %q", got, "just this")
 	}
 }
 
@@ -470,7 +506,7 @@ func TestCodexOnlyPassesNewestUserMessage(t *testing.T) {
 	}})
 	for range ch {
 	}
-	if r.gotArgs[len(r.gotArgs)-1] != "turn two" {
-		t.Errorf("prompt arg = %q, want only the newest user message", r.gotArgs[len(r.gotArgs)-1])
+	if r.gotStdin != "turn two" {
+		t.Errorf("stdin = %q, want only the newest user message", r.gotStdin)
 	}
 }
