@@ -101,6 +101,41 @@ func TestCodexStreamSurfacesMalformedLineAsError(t *testing.T) {
 	}
 }
 
+// TestCodexStreamSurfacesErrorLineAsCleanMessage pins the exact line a real
+// codex binary emitted when rejecting an unsupported --model value: a
+// top-level {"type":"error","message":"<json-encoded api error>"} shape
+// codexLine never modeled (its "message" field was only ever an object with
+// "content", not a string). Before this fix, that shape hard-failed with a
+// generic "cannot unmarshal string into ... codexLine.message" error instead
+// of surfacing the CLI's own, much more actionable message.
+func TestCodexStreamSurfacesErrorLineAsCleanMessage(t *testing.T) {
+	line := `{"type":"error","message":"{\"type\":\"error\",\"status\":400,\"error\":{\"type\":\"invalid_request_error\",\"message\":\"The 'codex-gpt-5.4' model is not supported when using Codex with a ChatGPT account.\",\"code\":\"model_not_found\",\"subreason\":\"model_not_in_accessible_catalog\"}}"}`
+	r := &fakeRunner{lines: []string{line}}
+	p := newCodexWithRunner("codex-gpt-5.4", CLIOptions{
+		WorkspaceDir:   t.TempDir(),
+		Sessions:       &fakeSessions{},
+		ConversationID: "c",
+		PersonaID:      "p",
+	}, r)
+	ch, _ := p.Stream(context.Background(), ChatRequest{Events: []Event{{Kind: "user_message", Text: "hi"}}})
+	var gotErr error
+	for d := range ch {
+		if d.Err != nil {
+			gotErr = d.Err
+		}
+	}
+	if gotErr == nil {
+		t.Fatal("error-type line produced no Delta.Err")
+	}
+	if strings.Contains(gotErr.Error(), "cannot unmarshal") {
+		t.Errorf("error = %q, still failing on the line's shape instead of surfacing the CLI's message", gotErr)
+	}
+	want := "The 'codex-gpt-5.4' model is not supported when using Codex with a ChatGPT account."
+	if !strings.Contains(gotErr.Error(), want) {
+		t.Errorf("error = %q, want it to contain the CLI's human-readable message %q", gotErr, want)
+	}
+}
+
 // Review Focus (C1/C2): mirrors TestClaudeCodeMissingTerminalResultIsAnError.
 func TestCodexMissingTerminalResultIsAnError(t *testing.T) {
 	r := &fakeRunner{lines: []string{

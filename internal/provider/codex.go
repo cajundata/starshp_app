@@ -57,15 +57,46 @@ func (p *codexProvider) SelfExecutesTools() bool { return true }
 // instruction; this mirrors claudeCodeLine's shape as the documented
 // fallback (unverified against a real codex binary).
 type codexLine struct {
-	Type      string `json:"type"`    // "system" | "assistant" | "user" | "result"
+	Type      string `json:"type"`    // "system" | "assistant" | "user" | "result" | "error"
 	Subtype   string `json:"subtype"` // init | success | error_*
 	SessionID string `json:"session_id"`
 	Result    string `json:"result"`
-	Message   struct {
-		// Raw, then tolerantly decoded — see claudecode.go's
-		// decodeCLIContentBlocks and cliContentBlock.
-		Content json.RawMessage `json:"content"`
-	} `json:"message"`
+	// Message's shape depends on Type: assistant/user carry an object
+	// ({"content":...}, decoded in Stream via decodeCLIContentBlocks); a
+	// top-level "error" line carries a plain JSON-encoded string instead —
+	// CONFIRMED against a real codex binary rejecting an unsupported
+	// --model value, which arrived as {"type":"error","message":"<string>"}.
+	// Raw here so Stream can decode either shape rather than assuming one.
+	Message json.RawMessage `json:"message"`
+}
+
+// codexMessageContent is the object shape of an assistant/user line's
+// "message" field.
+type codexMessageContent struct {
+	Content json.RawMessage `json:"content"`
+}
+
+// decodeCodexErrorMessage extracts a human-readable message from a codex
+// "error" line's Message field. The confirmed real shape double-encodes:
+// the outer field is a JSON string whose content is itself a JSON object
+// ({"error":{"message":"..."}}). Falls back progressively — the inner
+// object's message, then the raw decoded string, then the untouched bytes —
+// so an error line Starshp hasn't seen yet still surfaces as text instead
+// of silently vanishing or hard-failing the turn.
+func decodeCodexErrorMessage(raw json.RawMessage) string {
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return string(raw)
+	}
+	var nested struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal([]byte(text), &nested) == nil && nested.Error.Message != "" {
+		return nested.Error.Message
+	}
+	return text
 }
 
 func (p *codexProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Delta, error) {
@@ -108,7 +139,9 @@ func (p *codexProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Del
 			}
 			switch l.Type {
 			case "assistant":
-				for _, c := range decodeCLIContentBlocks(l.Message.Content) {
+				var msg codexMessageContent
+				_ = json.Unmarshal(l.Message, &msg)
+				for _, c := range decodeCLIContentBlocks(msg.Content) {
 					switch c.Type {
 					case "text":
 						out <- Delta{Text: c.Text}
@@ -118,7 +151,9 @@ func (p *codexProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Del
 					}
 				}
 			case "user":
-				for _, c := range decodeCLIContentBlocks(l.Message.Content) {
+				var msg codexMessageContent
+				_ = json.Unmarshal(l.Message, &msg)
+				for _, c := range decodeCLIContentBlocks(msg.Content) {
 					if c.Type != "tool_result" {
 						continue
 					}
@@ -127,6 +162,15 @@ func (p *codexProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Del
 						Output: decodeCLIContentText(c.Content), IsError: c.IsError,
 					}}
 				}
+			case "error":
+				out <- Delta{Done: true, Err: fmt.Errorf("codex: %s", decodeCodexErrorMessage(l.Message))}
+				// Drain remaining lines so the subprocess producer goroutine can
+				// finish and cmd.Wait() runs, ensuring the subprocess is reaped.
+				go func() {
+					for range lines {
+					}
+				}()
+				return
 			case "result":
 				sawResult = true
 				reason := "end_turn"
