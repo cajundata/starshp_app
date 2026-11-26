@@ -233,13 +233,25 @@ func decodeCLIContentText(raw json.RawMessage) string {
 
 func (p *claudeCodeProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Delta, error) {
 	prompt := cliPrompt(req)
+	// -p is passed with no value, and the prompt goes over stdin instead.
+	// CONFIRMED against a real claude binary: passing a multi-line value
+	// directly as -p's argv value (`-p "<multi-line prompt>"`) is silently
+	// mishandled specifically when launched via Go's os/exec on Windows —
+	// the same multi-line text invoked the same way from PowerShell works
+	// fine, but through exec.Command the CLI starts a normal session and
+	// never sees the prompt at all (it just greets the operator instead of
+	// running the task). claude's own error text for a bare -p with no
+	// stdin ("Input must be provided either through stdin or as a prompt
+	// argument when using --print") confirms stdin is the supported
+	// alternative, and a real run confirms it works end to end, including
+	// a persona's multi-line system prompt.
 	args := []string{"--output-format", "stream-json", "--verbose",
 		"--dangerously-skip-permissions", "--model", p.modelID}
 	if id, ok, _ := p.opts.Sessions.GetCLISession(p.opts.ConversationID, p.opts.PersonaID); ok && id != "" {
 		args = append(args, "--resume", id)
 	}
-	args = append(args, "-p", prompt)
-	lines, done, err := p.runner.Run(ctx, args, "", p.opts.WorkspaceDir)
+	args = append(args, "-p")
+	lines, done, err := p.runner.Run(ctx, args, prompt, p.opts.WorkspaceDir)
 	if err != nil {
 		return nil, err
 	}

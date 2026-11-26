@@ -129,6 +129,39 @@ func TestClaudeCodeStreamResumesExistingSession(t *testing.T) {
 	}
 }
 
+// A multi-line value passed directly as -p's argv value is CONFIRMED
+// mishandled specifically when launched via Go's os/exec on Windows — a
+// real binary invoked this way just starts a normal interactive-style
+// session and never runs the task, even though the identical multi-line
+// text passed the identical way from PowerShell works correctly (ruling
+// out the CLI's own parser in isolation; this is specific to how Go's
+// exec.Command builds the Windows command line). The fix, also confirmed
+// against a real binary: pass -p with no value and send the prompt over
+// stdin instead — claude's own error text for a bare -p with no stdin
+// ("Input must be provided either through stdin or as a prompt argument
+// when using --print") confirms stdin is the supported channel.
+func TestClaudeCodeStreamPassesPromptViaStdinNotArgv(t *testing.T) {
+	r := &fakeRunner{lines: []string{`{"type":"result","subtype":"success","session_id":"s","result":"ok"}`}}
+	p := newClaudeCodeWithRunner("m", CLIOptions{Sessions: &fakeSessions{}, ConversationID: "c", PersonaID: "p"}, r)
+	ch, _ := p.Stream(context.Background(), ChatRequest{
+		System: "line one\nline two",
+		Events: []Event{{Kind: "user_message", Text: "do the task"}},
+	})
+	for range ch {
+	}
+	if got := r.gotArgs[len(r.gotArgs)-1]; got != "-p" {
+		t.Errorf("last arg = %q, want \"-p\" with no following value, so claude reads the prompt from stdin", got)
+	}
+	for _, a := range r.gotArgs {
+		if strings.Contains(a, "\n") {
+			t.Errorf("gotArgs contains a multi-line argument %q — confirmed mishandled via Go's os/exec on Windows", a)
+		}
+	}
+	if !strings.Contains(r.gotStdin, "line one") || !strings.Contains(r.gotStdin, "line two") || !strings.Contains(r.gotStdin, "do the task") {
+		t.Errorf("stdin = %q, want the full composed multi-line prompt", r.gotStdin)
+	}
+}
+
 func TestClaudeCodeStreamSurfacesMalformedLineAsError(t *testing.T) {
 	r := &fakeRunner{lines: []string{`not json`}}
 	p := newClaudeCodeWithRunner("claude-opus-4-7", CLIOptions{
@@ -195,8 +228,8 @@ func TestClaudeCodeOnlyPassesNewestUserMessage(t *testing.T) {
 	}})
 	for range ch {
 	}
-	if r.gotArgs[len(r.gotArgs)-1] != "turn two" {
-		t.Errorf("prompt arg = %q, want only the newest user message", r.gotArgs[len(r.gotArgs)-1])
+	if r.gotStdin != "turn two" {
+		t.Errorf("stdin = %q, want only the newest user message", r.gotStdin)
 	}
 }
 
@@ -310,7 +343,7 @@ func TestClaudeCodePromptIncludesSystemAndGrounding(t *testing.T) {
 	})
 	for range ch {
 	}
-	prompt := r.gotArgs[len(r.gotArgs)-1]
+	prompt := r.gotStdin
 	for _, want := range []string{
 		"You are Ada, a terse accounting tutor.",
 		"[textbook] Chapter 3: revenue is recognized when earned.",
@@ -333,8 +366,8 @@ func TestClaudeCodePromptIsBareUserMessageWithoutSystemOrGrounding(t *testing.T)
 	})
 	for range ch {
 	}
-	if got := r.gotArgs[len(r.gotArgs)-1]; got != "just this" {
-		t.Errorf("prompt = %q, want the bare user message %q", got, "just this")
+	if got := r.gotStdin; got != "just this" {
+		t.Errorf("stdin = %q, want the bare user message %q", got, "just this")
 	}
 }
 
