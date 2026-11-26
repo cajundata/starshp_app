@@ -136,6 +136,7 @@ export namespace provider {
 	    reasoningEffort?: string;
 	    inputModalities?: string[];
 	    outputModalities?: string[];
+	    cliModel?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ModelInfo(source);
@@ -152,6 +153,7 @@ export namespace provider {
 	        this.reasoningEffort = source["reasoningEffort"];
 	        this.inputModalities = source["inputModalities"];
 	        this.outputModalities = source["outputModalities"];
+	        this.cliModel = source["cliModel"];
 	    }
 	}
 

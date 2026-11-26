@@ -47,12 +47,12 @@ func New(reg Registry, modelID string, keys Keys, cli CLIOptions) (ChatProvider,
 		if cli.WorkspaceDir == "" {
 			return nil, AppError{"config", "No workspace directory set for this conversation. Pin this assistant again to choose one.", false}
 		}
-		return NewClaudeCode(m.ID, cli), nil
+		return NewClaudeCode(m.CLIModelArg(), cli), nil
 	case "codex":
 		if cli.WorkspaceDir == "" {
 			return nil, AppError{"config", "No workspace directory set for this conversation. Pin this assistant again to choose one.", false}
 		}
-		return NewCodex(m.ID, cli), nil
+		return NewCodex(m.CLIModelArg(), cli), nil
 	default:
 		return nil, fmt.Errorf("unsupported provider: %s", m.Provider)
 	}

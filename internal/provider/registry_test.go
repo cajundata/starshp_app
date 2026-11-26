@@ -384,6 +384,54 @@ func TestLoadRegistryRejectsBaseURLOnClaudeCodeAndCodex(t *testing.T) {
 	}
 }
 
+// TestLoadRegistryParsesCLIModel confirms cli_model round-trips and
+// CLIModelArg falls back to id when cli_model is unset — the two
+// claude_code/codex entries need this to pin a registry id Starshp can key
+// on uniquely while still sending the real CLI model name on the wire.
+func TestLoadRegistryParsesCLIModel(t *testing.T) {
+	p := writeRegistry(t, `models:
+  - display: Claude Code (Opus)
+    id: claude-code-opus
+    provider: claude_code
+    cli_model: opus
+  - display: Codex (GPT-5.4)
+    id: codex-gpt-5.4
+    provider: codex
+`)
+	reg, err := LoadRegistry(p)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	withAlias, _ := reg.ByID("claude-code-opus")
+	if withAlias.CLIModel != "opus" {
+		t.Errorf("CLIModel = %q, want opus", withAlias.CLIModel)
+	}
+	if got := withAlias.CLIModelArg(); got != "opus" {
+		t.Errorf("CLIModelArg() = %q, want opus", got)
+	}
+	noAlias, _ := reg.ByID("codex-gpt-5.4")
+	if noAlias.CLIModel != "" {
+		t.Errorf("CLIModel = %q, want empty", noAlias.CLIModel)
+	}
+	if got := noAlias.CLIModelArg(); got != "codex-gpt-5.4" {
+		t.Errorf("CLIModelArg() = %q, want fallback to id", got)
+	}
+}
+
+func TestLoadRegistryRejectsCLIModelOnNonCLIProviders(t *testing.T) {
+	for _, provider := range []string{"anthropic", "openai", "gemini"} {
+		p := writeRegistry(t, fmt.Sprintf(`models:
+  - display: X
+    id: x
+    provider: %s
+    cli_model: opus
+`, provider))
+		if _, err := LoadRegistry(p); err == nil {
+			t.Errorf("provider %s: cli_model accepted, want rejection", provider)
+		}
+	}
+}
+
 // TestLoadRegistryRejectsDuplicateIDs guards against the exact failure mode
 // a duplicate id silently causes: ByID returns the first match, so a second
 // entry reusing an id already claimed by an earlier provider (e.g. the same

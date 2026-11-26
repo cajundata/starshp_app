@@ -128,7 +128,7 @@ llama3.2` complete, register the Llama 3.2 entry from
         and model chip; the persona picker still shows A; the next
         unmentioned message is answered by A again.
 57. [x] **A typo'd mention fails without sending.** Send `@no-such-persona
-        hi`. The error names the available persona IDs, the message text is
+hi`. The error names the available persona IDs, the message text is
         back in the composer, and after closing and reopening the
         conversation no new turn exists.
 58. [x] **The baton passes attributed.** In one conversation: ask A a
@@ -175,72 +175,72 @@ llama3.2` complete, register the Llama 3.2 entry from
 ## Gemini provider
 
 65. [x] **A Gemini persona streams.** Add a persona pinned to a `gemini`
-    model (or edit one), set `GEMINI_API_KEY`, restart. Send a message —
-    tokens stream live and the reply carries the persona's name, color, and
-    model chip.
+        model (or edit one), set `GEMINI_API_KEY`, restart. Send a message —
+        tokens stream live and the reply carries the persona's name, color, and
+        model chip.
 66. [x] **Stop persists the partial.** Send a long-form prompt to the Gemini
-    persona, hit Stop mid-stream — the partial reply persists and survives a
-    conversation switch and back.
+        persona, hit Stop mid-stream — the partial reply persists and survives a
+        conversation switch and back.
 67. [x] **A Gemini persona calls tools.** With a Gemini persona whose
-    `tools:` allows `safe_math` (or omits the whitelist), ask "use the
-    safe_math tool to compute 12*34+56/7". The tool activity renders and the
-    final answer is correct.
+        `tools:` allows `safe_math` (or omits the whitelist), ask "use the
+        safe_math tool to compute 12\*34+56/7". The tool activity renders and the
+        final answer is correct.
 68. [x] **Mention routing and the baton.** In a conversation pinned to a
-    non-Gemini persona, send `@<gemini-persona-id> summarize the thread so
-    far`. That turn is answered by the Gemini persona; the next unmentioned
-    turn returns to the pinned persona and receives the attributed
-    `From <Name> (<model>):` block.
+        non-Gemini persona, send `@<gemini-persona-id> summarize the thread so
+far`. That turn is answered by the Gemini persona; the next unmentioned
+        turn returns to the pinned persona and receives the attributed
+        `From <Name> (<model>):` block.
 69. [x] **Footer counts look sane.** After a few Gemini turns, the context
-    footer shows nonzero input/output tokens against the model's
-    `max_context` denominator; on a repeated turn, cached tokens are
-    plausible (Gemini implicit caching — may be 0 on small prompts, never
-    negative or absurd).
+        footer shows nonzero input/output tokens against the model's
+        `max_context` denominator; on a repeated turn, cached tokens are
+        plausible (Gemini implicit caching — may be 0 on small prompts, never
+        negative or absurd).
 70. [x] **Missing key is a banner, not a crash.** Remove `GEMINI_API_KEY`
-    from `.env`, restart with a `gemini` model still in `models.yaml` — the
-    setup banner lists GEMINI_API_KEY; chatting with a non-Gemini persona
-    still works.
+        from `.env`, restart with a `gemini` model still in `models.yaml` — the
+        setup banner lists GEMINI_API_KEY; chatting with a non-Gemini persona
+        still works.
 
 ## Spec B — image generation (Nano Banana 2)
 
 71. [x] **Registry and persona load.** Add the Nano Banana 2 entry to
-    `models.yaml` and the visual-designer persona; restart. Persona picker
-    shows Visual Designer with no startup banner.
+        `models.yaml` and the visual-designer persona; restart. Persona picker
+        shows Visual Designer with no startup banner.
 72. [x] **Image generation renders in-thread.** As Visual Designer: "draw a
-    small cartoon cat". Interleaved text + image render in one attributed
-    bubble; a `<sha256>.png` appears under `<app-dir>/images/`.
+        small cartoon cat". Interleaved text + image render in one attributed
+        bubble; a `<sha256>.png` appears under `<app-dir>/images/`.
 73. [x] **Refinement context.** Follow up: "make the sky darker". The reply
-    edits the prior image (same subject, darker sky) — refinement context
-    works. *First run (2026-07-16) failed: refinements regenerated a new
-    image. Root cause: NB2's image-part thought signatures were dropped on
-    replay; fixed 2026-07-17 (signature+mime persisted in event metadata and
-    echoed). Re-run on the fixed build 2026-07-17: consistently edits the
-    prior image — pass.*
+        edits the prior image (same subject, darker sky) — refinement context
+        works. _First run (2026-07-16) failed: refinements regenerated a new
+        image. Root cause: NB2's image-part thought signatures were dropped on
+        replay; fixed 2026-07-17 (signature+mime persisted in event metadata and
+        echoed). Re-run on the fixed build 2026-07-17: consistently edits the
+        prior image — pass._
 74. [x] **Cross-persona reference.** `@`-mention a text persona:
-    "@<text-persona> critique the image". Its reply shows it received the
-    attributed block (it references the image textually); no error.
-    *Pass-by-design 2026-07-17: the critic sees prompts + the textual image
-    note only — v1 boundary. Multimodal baton (real bytes to image-input
-    text models) banked in BACKLOG Someday.*
+        "@<text-persona> critique the image". Its reply shows it received the
+        attributed block (it references the image textually); no error.
+        _Pass-by-design 2026-07-17: the critic sees prompts + the textual image
+        note only — v1 boundary. Multimodal baton (real bytes to image-input
+        text models) banked in BACKLOG Someday._
 75. [x] **Missing image placeholder.** Delete the newest PNG from
-    `<app-dir>/images/`, reopen the conversation. The bubble shows the
-    "image unavailable" placeholder; other images still render.
+        `<app-dir>/images/`, reopen the conversation. The bubble shows the
+        "image unavailable" placeholder; other images still render.
 76. [x] **Replay after restart.** Restart the app, reopen the conversation.
-    All images replay in position; footer shows sane token counts after the
-    next image turn.
+        All images replay in position; footer shows sane token counts after the
+        next image turn.
 
 ## Persona avatars
 
-77. [ ] Each persona in the avatar rail shows a distinct shape+color icon; an unconfigured persona (no `avatar_shape` in its file) still gets one, stable across restarts.
-78. [ ] Message bubbles show the same avatar as the rail for the persona that answered, live and after reopening the conversation.
-79. [ ] Typing `@` shows the same avatar style in the mention autocomplete rows.
-80. [ ] A persona file with an invalid `avatar_shape` (e.g. `avatar_shape: hexagram`) is disabled and named in the startup banner, same as a bad `color` is today.
-81. [ ] Clicking an avatar in the rail pins that persona to the conversation; the active state (ring) moves to the clicked avatar and persists across app restart.
+77. [x] Each persona in the avatar rail shows a distinct shape+color icon; an unconfigured persona (no `avatar_shape` in its file) still gets one, stable across restarts.
+78. [x] Message bubbles show the same avatar as the rail for the persona that answered, live and after reopening the conversation.
+79. [x] Typing `@` shows the same avatar style in the mention autocomplete rows.
+80. [x] A persona file with an invalid `avatar_shape` (e.g. `avatar_shape: hexagram`) is disabled and named in the startup banner, same as a bad `color` is today.
+81. [x] Clicking an avatar in the rail pins that persona to the conversation; the active state (ring) moves to the clicked avatar and persists across app restart.
 
 ## CLI-agent personas
 
 Prereq: `claude` and/or `codex` CLI installed and logged in; a `claude_code`/`codex` model entry in `models.yaml`; a persona pinned to it.
 
-82. [ ] Pinning a CLI-agent persona for the first time shows the workspace prompt and disables Send until a folder is chosen.
+82. [x] Pinning a CLI-agent persona for the first time shows the workspace prompt and disables Send until a folder is chosen.
 83. [ ] After choosing a workspace, sending a message that asks the assistant to create a file actually creates it in the chosen folder.
 84. [ ] The file-creation tool call renders in the chat thread using the same tool-call bubble style as `safe_math`/`search_textbook`.
 85. [ ] A follow-up message in the same conversation references the first file without re-explaining it — confirms native session resume, not transcript replay.

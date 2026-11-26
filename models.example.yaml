@@ -93,26 +93,35 @@ models:
   # — the CLI subprocess has access to files and can run arbitrary commands
   # for real. Each conversation picks a workspace folder on first send.
   #
-  # `id` here is passed verbatim to the CLI's --model flag — it must be a
-  # value the CLI itself recognizes, NOT necessarily the same id: used by
-  # the direct-API entries above. It must also be unique across the whole
-  # registry even when it names "the same" underlying model: LoadRegistry
-  # rejects a duplicate id outright, because a persona can only reference
-  # one entry by id, and reusing an id already claimed by the direct-API
-  # entry above would make this CLI entry permanently unreachable.
+  # `id` is Starshp's own registry key — it must be unique across the whole
+  # registry even when it names "the same" underlying model as a direct-API
+  # entry above: LoadRegistry rejects a duplicate id outright, because a
+  # persona can only reference one entry by id, and reusing an id already
+  # claimed by the direct-API entry above would make this CLI entry
+  # permanently unreachable (ByID returns only the first match).
   #
-  # EXPERIMENTAL: neither adapter has been smoke-tested against a real CLI
-  # binary. `codex` in particular is UNVERIFIED — its flags and its JSON
-  # output shape were never checked against a real `codex` executable and may
-  # need adjustment. A rejected flag fails the run with the CLI's own stderr
-  # message rather than silently returning an empty reply.
+  # `cli_model` (optional) is the value actually sent to the CLI's --model
+  # flag when it differs from `id` — which it always will here, since `id`
+  # had to be renamed to avoid the collision above but the CLI still needs
+  # the model name it actually recognizes. Omit cli_model only if `id`
+  # itself happens to already be a value the CLI accepts.
+  #
+  # EXPERIMENTAL: neither adapter has been smoke-tested end-to-end against a
+  # real CLI binary. `opus` below is CONFIRMED as a model claude recognizes
+  # (an earlier attempt with the registry id itself, "claude-code-opus", was
+  # rejected: "[claude-code:unrecognized_model]"). `gpt-5.4` for codex is
+  # UNVERIFIED — adjust if codex rejects it the same way. A rejected model
+  # or flag fails the run with the CLI's own stderr message rather than
+  # silently returning an empty reply.
   # ---------------------------------------------------------------------------
   - display: Claude Code (Opus)
     id: claude-code-opus
     provider: claude_code
+    cli_model: opus
   - display: Codex (GPT-5.4)
     id: codex-gpt-5.4
     provider: codex
+    cli_model: gpt-5.4
 
   # ---------------------------------------------------------------------------
   # Local model via Ollama (https://ollama.com).

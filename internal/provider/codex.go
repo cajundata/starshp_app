@@ -7,8 +7,13 @@ package provider
 // CLI. Both halves of the contract are guesses:
 //
 //   - The command line (`codex exec --json --model <id> --sandbox
-//     danger-full-access [--resume <id>] <prompt>`) — flag names, their
-//     spelling, and whether `exec` even takes a bare prompt argument.
+//     danger-full-access --skip-git-repo-check [--resume <id>] <prompt>`) —
+//     `--skip-git-repo-check` is CONFIRMED against a real codex binary
+//     (without it, codex refuses to run non-interactively outside a
+//     trusted git repo: "Not inside a trusted directory and
+//     --skip-git-repo-check was not specified"). The rest — exact model-id
+//     spelling (see ModelInfo.CLIModel), --resume's exact form, and whether
+//     `exec` even takes a bare prompt argument — is still unverified.
 //   - The NDJSON wire shape (codexLine) — mirrored from Claude Code's
 //     stream-json as the documented fallback, not observed from codex.
 //
@@ -65,7 +70,14 @@ type codexLine struct {
 
 func (p *codexProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Delta, error) {
 	prompt := cliPrompt(req)
-	args := []string{"exec", "--json", "--model", p.modelID, "--sandbox", "danger-full-access"}
+	// --skip-git-repo-check: codex refuses to run non-interactively in a
+	// workspace it hasn't verified is a trusted git repo ("Not inside a
+	// trusted directory and --skip-git-repo-check was not specified"),
+	// confirmed against a real codex binary. There is no prompt to answer
+	// non-interactively, so this stays on for every self-executing run —
+	// consistent with the feature's existing fully-unrestricted design.
+	args := []string{"exec", "--json", "--model", p.modelID, "--sandbox", "danger-full-access",
+		"--skip-git-repo-check"}
 	if id, ok, _ := p.opts.Sessions.GetCLISession(p.opts.ConversationID, p.opts.PersonaID); ok && id != "" {
 		args = append(args, "--resume", id)
 	}

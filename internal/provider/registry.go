@@ -25,6 +25,25 @@ type ModelInfo struct {
 	// is rendered via the gemini adapter's image mode — see OutputsImage).
 	InputModalities  []string `yaml:"input_modalities,omitempty" json:"inputModalities,omitempty"`
 	OutputModalities []string `yaml:"output_modalities,omitempty" json:"outputModalities,omitempty"`
+	// CLIModel is the value actually sent on the wire to a claude_code/codex
+	// CLI's --model flag. It exists because ID must be unique across the
+	// whole registry (LoadRegistry enforces this) while the real CLI model
+	// name is often the same string a direct-API entry already claims as
+	// its ID — e.g. the API entry's id "claude-opus-4-7" and the CLI
+	// entry's own id must differ, but the CLI still needs "claude-opus-4-7"
+	// (or whatever alias it recognizes) on its command line. Only valid for
+	// provider claude_code/codex; omit it when ID itself is already a value
+	// the CLI accepts.
+	CLIModel string `yaml:"cli_model,omitempty" json:"cliModel,omitempty"`
+}
+
+// CLIModelArg returns the value to pass to a claude_code/codex CLI's
+// --model flag: CLIModel when set, otherwise ID.
+func (m ModelInfo) CLIModelArg() string {
+	if m.CLIModel != "" {
+		return m.CLIModel
+	}
+	return m.ID
 }
 
 type Registry struct {
@@ -86,6 +105,9 @@ func LoadRegistry(path string) (Registry, error) {
 		}
 		if m.ReasoningEffort != "" && m.Provider != "openai" && m.Provider != "openai_compat" {
 			return Registry{}, fmt.Errorf("model %s: reasoning_effort is not allowed for provider %s", m.ID, m.Provider)
+		}
+		if m.CLIModel != "" && m.Provider != "claude_code" && m.Provider != "codex" {
+			return Registry{}, fmt.Errorf("model %s: cli_model is not allowed for provider %s", m.ID, m.Provider)
 		}
 	}
 	return r, nil

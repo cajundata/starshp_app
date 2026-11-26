@@ -69,9 +69,19 @@ function isCLIProvider(modelID: string): boolean {
   return m?.provider === 'claude_code' || m?.provider === 'codex'
 }
 
-function updateWorkspacePrompt() {
+// needsWorkspacePrompt is the single source of truth for whether the
+// pinned persona is CLI-backed and the active conversation has no
+// workspace yet. Both the visual gate (updateWorkspacePrompt, which only
+// disables the button) and send() itself (which a keyboard shortcut can
+// reach even while the button is disabled) must consult this — disabling
+// sendBtn is not enough on its own to block sending.
+function needsWorkspacePrompt(): boolean {
   const persona = personaById(pinnedPersonaId)
-  const needsWorkspace = !!persona && isCLIProvider(persona.model) && !activeConvWorkspacePath
+  return !!persona && isCLIProvider(persona.model) && !activeConvWorkspacePath
+}
+
+function updateWorkspacePrompt() {
+  const needsWorkspace = needsWorkspacePrompt()
   workspacePrompt.classList.toggle('hidden', !needsWorkspace)
   // sendBtn is dual-purpose: while `streaming` it is the Stop button. Opening
   // or switching conversations is not blocked mid-run, so disabling it here
@@ -567,6 +577,7 @@ personaRail.addEventListener('click', (e) => {
 
 async function send() {
   if (streaming || !input.value.trim()) return
+  if (needsWorkspacePrompt()) return
   if (!activeConv) await newChat()
   // Capture the target conversation and persona before the first await. Neither
   // indexing nor the agentic run disables the sidebar or the persona picker, and

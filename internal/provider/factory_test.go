@@ -165,6 +165,40 @@ func TestNewClaudeCodeSucceedsWithWorkspace(t *testing.T) {
 	}
 }
 
+// TestNewClaudeCodePassesCLIModelNotRegistryID proves factory.New actually
+// sends ModelInfo.CLIModelArg() to the provider, not the bare registry id —
+// the whole point of the CLIModel field is defeated if New forwards m.ID
+// regardless of CLIModel being set.
+func TestNewClaudeCodePassesCLIModelNotRegistryID(t *testing.T) {
+	reg := Registry{Models: []ModelInfo{{ID: "claude-code-opus", Provider: "claude_code", CLIModel: "opus"}}}
+	p, err := New(reg, "claude-code-opus", Keys{}, CLIOptions{WorkspaceDir: t.TempDir(), Sessions: &fakeSessions{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp, ok := p.(*claudeCodeProvider)
+	if !ok {
+		t.Fatalf("New returned %T, want *claudeCodeProvider", p)
+	}
+	if cp.modelID != "opus" {
+		t.Errorf("modelID = %q, want opus (the registry id %q must never reach the CLI)", cp.modelID, "claude-code-opus")
+	}
+}
+
+func TestNewCodexPassesCLIModelNotRegistryID(t *testing.T) {
+	reg := Registry{Models: []ModelInfo{{ID: "codex-gpt-5.4", Provider: "codex", CLIModel: "gpt-5.4"}}}
+	p, err := New(reg, "codex-gpt-5.4", Keys{}, CLIOptions{WorkspaceDir: t.TempDir(), Sessions: &fakeSessions{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp, ok := p.(*codexProvider)
+	if !ok {
+		t.Fatalf("New returned %T, want *codexProvider", p)
+	}
+	if cp.modelID != "gpt-5.4" {
+		t.Errorf("modelID = %q, want gpt-5.4 (the registry id %q must never reach the CLI)", cp.modelID, "codex-gpt-5.4")
+	}
+}
+
 func TestNewCodexRequiresWorkspace(t *testing.T) {
 	reg := Registry{Models: []ModelInfo{{ID: "m", Provider: "codex"}}}
 	_, err := New(reg, "m", Keys{}, CLIOptions{})
