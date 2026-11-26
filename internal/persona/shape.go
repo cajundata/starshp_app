@@ -4,7 +4,7 @@ import "hash/fnv"
 
 // shapes is the fixed set of avatar silhouettes a persona may choose via
 // avatar_shape. The frontend renders each as a small SVG with static eyes.
-var shapes = []string{"circle", "blob", "square", "triangle", "hexagon"}
+var shapes = []string{"circle", "blob", "square", "triangle", "hexagon", "sm_flower"}
 
 // ValidShape reports whether s is one of the fixed avatar shapes.
 func ValidShape(s string) bool {

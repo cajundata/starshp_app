@@ -4,6 +4,10 @@ const SHAPE_PATHS: Record<string, string> = {
   square: '<rect x="3" y="3" width="18" height="18" rx="4"/>',
   triangle: '<path d="M12 3 21 20 3 20z"/>',
   hexagon: '<path d="M12 2 20.5 7v10L12 22 3.5 17V7z"/>',
+  // Authored on a 256x256 icon grid; every other shape here is drawn
+  // directly in the 0-24 viewBox renderAvatar uses, so this one is scaled
+  // down (24/256 = 0.09375) to match instead of being redrawn by hand.
+  sm_flower: '<g transform="scale(0.09375)"><path d="M 192 0 C 227.346 0 256 28.654 256 64 C 256 99.346 227.346 128 192 128 C 227.346 128 256 156.654 256 192 C 256 227.346 227.346 256 192 256 C 156.654 256 128 227.346 128 192 C 128 227.346 99.346 256 64 256 C 28.654 256 0 227.346 0 192 C 0 156.654 28.654 128 64 128 C 28.654 128 0 99.346 0 64 C 0 28.654 28.654 0 64 0 C 99.346 0 128 28.654 128 64 C 128 28.654 156.654 0 192 0 Z"/></g>',
 }
 
 // renderAvatar returns a static inline-SVG avatar: a fixed shape filled with
