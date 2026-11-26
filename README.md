@@ -288,20 +288,28 @@ Starshp supports `provider: claude_code` and `provider: codex` to route a
 persona's requests through the installed CLI instead of a hosted API. The CLI
 subprocess runs with full permissions — file system access, shell commands,
 everything. No API key is needed in `.env`; the CLI must be installed on your
-OS and logged in separately (`claude login`, etc.). Each conversation picks a
-workspace folder on first send, stored with the persona for that conversation.
-Closing and reopening the conversation resumes the same workspace and session
-without re-prompting.
+OS and logged in separately (`claude login`, etc.). Pinning a CLI-backed
+persona for the first time opens a folder picker; the chosen workspace is
+stored on the **conversation** (not the persona), so reopening it resumes the
+same workspace and CLI session without re-prompting.
 
-> **Both CLI providers are experimental and have not been smoke-tested against
-> a real installed CLI binary.** `codex` in particular is **unverified**: its
-> command-line flags and its NDJSON output shape were never checked against a
-> real `codex` executable — they are modelled on Claude Code's `stream-json`
-> format as a documented fallback and will likely need adjustment. The
-> `claude_code` adapter's flags and wire shape were probed while planning, but
-> neither provider has been exercised end-to-end. If a CLI rejects a flag, the
-> run fails with the CLI's own stderr message surfaced in the conversation,
-> rather than appearing to succeed with an empty reply.
+A model's `id:` doubles as Starshp's registry key and must be unique even
+when it names "the same" underlying model as a direct-API entry — see the
+optional `cli_model:` field (documented in `models.example.yaml`) for sending
+a different value to the CLI's `--model` flag than the registry id.
+
+> **Both CLI providers are experimental; neither has been exercised
+> end-to-end against a real CLI binary, though parts of each have been
+> confirmed against real installs.** For `codex`: `--skip-git-repo-check` and
+> `--model` are confirmed flags, and the "error"-line NDJSON shape is
+> confirmed (see `models.example.yaml` for a working `cli_model` value and
+> where to find your own account's accepted model names) — but the
+> "assistant"/"user"/"result" line shapes are still modelled on Claude Code's
+> `stream-json` format as an unconfirmed fallback. The `claude_code` adapter's
+> flags and wire shape were probed more thoroughly while planning, but it
+> too hasn't been exercised fully end-to-end. If a CLI rejects a flag or
+> model, the run fails with the CLI's own message surfaced in the
+> conversation, rather than appearing to succeed with an empty reply.
 
 **`tools:` becomes a hard error on CLI-agent models.** The persona's tool
 whitelist is incompatible with agentic passthrough — the CLI edits files and

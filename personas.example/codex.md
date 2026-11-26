@@ -1,6 +1,6 @@
 ---
 name: Codex
-model: codex-gpt-5.4
+model: codex-gpt-6.2-astra
 color: "#1a9c7a"
 avatar_shape: "blob"
 ---

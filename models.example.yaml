@@ -106,22 +106,32 @@ models:
   # the model name it actually recognizes. Omit cli_model only if `id`
   # itself happens to already be a value the CLI accepts.
   #
-  # EXPERIMENTAL: neither adapter has been smoke-tested end-to-end against a
-  # real CLI binary. `opus` below is CONFIRMED as a model claude recognizes
-  # (an earlier attempt with the registry id itself, "claude-code-opus", was
-  # rejected: "[claude-code:unrecognized_model]"). `gpt-5.4` for codex is
-  # UNVERIFIED — adjust if codex rejects it the same way. A rejected model
-  # or flag fails the run with the CLI's own stderr message rather than
-  # silently returning an empty reply.
+  # EXPERIMENTAL: neither adapter's wire shape has been fully smoke-tested
+  # end-to-end, but both `cli_model` values below ARE CONFIRMED as real,
+  # accepted model names:
+  #   - `opus` — claude accepted it (an earlier attempt with the registry id
+  #     itself, "claude-code-opus", was rejected:
+  #     "[claude-code:unrecognized_model]").
+  #   - `gpt-6.2-astra` — codex's own model catalog for a ChatGPT-account
+  #     login (read from %USERPROFILE%\.codex\models_cache.json) lists this
+  #     as "Most capable for complex coding and professional work"; two
+  #     earlier guesses ("codex-gpt-5.4", then "gpt-5.4") were both
+  #     rejected with "The '<id>' model is not supported when using Codex
+  #     with a ChatGPT account." Codex's accepted model names are
+  #     account/plan-specific — if this one is rejected for you too, run
+  #     `codex --help` or check your own models_cache.json for a valid
+  #     substitute.
+  # A rejected model or flag fails the run with the CLI's own stderr/error
+  # message rather than silently returning an empty reply.
   # ---------------------------------------------------------------------------
   - display: Claude Code (Opus)
     id: claude-code-opus
     provider: claude_code
     cli_model: opus
-  - display: Codex (GPT-5.4)
-    id: codex-gpt-5.4
+  - display: Codex (GPT-6.2 Astra)
+    id: codex-gpt-6.2-astra
     provider: codex
-    cli_model: gpt-5.4
+    cli_model: gpt-6.2-astra
 
   # ---------------------------------------------------------------------------
   # Local model via Ollama (https://ollama.com).

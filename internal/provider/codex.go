@@ -11,11 +11,17 @@ package provider
 //     `--skip-git-repo-check` is CONFIRMED against a real codex binary
 //     (without it, codex refuses to run non-interactively outside a
 //     trusted git repo: "Not inside a trusted directory and
-//     --skip-git-repo-check was not specified"). The rest — exact model-id
-//     spelling (see ModelInfo.CLIModel), --resume's exact form, and whether
-//     `exec` even takes a bare prompt argument — is still unverified.
+//     --skip-git-repo-check was not specified"). `--model`'s flag name is
+//     also CONFIRMED; its accepted values are account/plan-specific — see
+//     models.example.yaml's CLI-agent comment block for the confirmed
+//     "gpt-6.2-astra" value and where to find your own catalog if it
+//     differs. --resume's exact form and whether `exec` even takes a bare
+//     prompt argument are still unverified.
 //   - The NDJSON wire shape (codexLine) — mirrored from Claude Code's
-//     stream-json as the documented fallback, not observed from codex.
+//     stream-json as the documented fallback for "assistant"/"user"/
+//     "result" lines, not observed from codex. The "error" line shape IS
+//     confirmed (see decodeCodexErrorMessage) — a rejected --model value
+//     surfaces exactly this way.
 //
 // A live probe was deliberately skipped (a security-conscious decision made
 // while planning this feature), and guessing replacement flags or shapes
