@@ -55,7 +55,12 @@ func TestCodexStreamEmitsTextAndPersistsSession(t *testing.T) {
 	}
 }
 
-func TestCodexStreamResumesExistingSession(t *testing.T) {
+// --resume is CONFIRMED invalid as a flag on `codex exec` against a real
+// binary ("error: unexpected argument '--resume' found"). The real form,
+// confirmed via `codex exec resume --help` against a real binary, is the
+// subcommand `codex exec resume [OPTIONS] [SESSION_ID] [PROMPT]` — no bare
+// `--resume` flag ever appears.
+func TestCodexStreamResumesExistingSessionViaSubcommand(t *testing.T) {
 	sessions := &fakeSessions{sessions: map[string]string{"conv1|p1": "thread-old"}}
 	r := &fakeRunner{lines: []string{`{"type":"turn.completed"}`}}
 	p := newCodexWithRunner("gpt-6.2-astra", CLIOptions{
@@ -69,14 +74,31 @@ func TestCodexStreamResumesExistingSession(t *testing.T) {
 	})
 	for range ch {
 	}
-	found := false
-	for i, a := range r.gotArgs {
-		if a == "--resume" && i+1 < len(r.gotArgs) && r.gotArgs[i+1] == "thread-old" {
-			found = true
+	for _, a := range r.gotArgs {
+		if a == "--resume" {
+			t.Error("--resume passed as a flag, but codex exec rejects this flag outright")
+		}
+		// --sandbox is not among codex exec resume's documented options;
+		// the resumed turn reuses the original session's sandbox
+		// permissions instead.
+		if a == "--sandbox" {
+			t.Error("--sandbox passed on a resume turn, but codex exec resume has no such flag")
 		}
 	}
-	if !found {
-		t.Error("--resume thread-old not passed on a turn with an existing session")
+	if r.gotArgs[0] != "exec" || r.gotArgs[1] != "resume" {
+		t.Fatalf("gotArgs = %v, want it to start with [exec resume ...]", r.gotArgs)
+	}
+	foundID := false
+	for i, a := range r.gotArgs {
+		if a == "thread-old" && i == len(r.gotArgs)-2 {
+			foundID = true
+		}
+	}
+	if !foundID {
+		t.Errorf("gotArgs = %v, want session id thread-old as the second-to-last positional arg (before the prompt)", r.gotArgs)
+	}
+	if got := r.gotArgs[len(r.gotArgs)-1]; got != "hi again" {
+		t.Errorf("last arg = %q, want the follow-up prompt", got)
 	}
 }
 

@@ -40,8 +40,15 @@ package provider
 // account/plan-specific; read your own catalog from
 // %USERPROFILE%\.codex\models_cache.json if the example value is rejected
 // for you). --skip-git-repo-check is CONFIRMED (without it, codex refuses to
-// run non-interactively outside a trusted git repo). --resume's exact form
-// remains UNVERIFIED — no multi-turn session has been exercised yet.
+// run non-interactively outside a trusted git repo). --resume as a bare flag
+// on `codex exec` is CONFIRMED WRONG — a real binary rejected it outright:
+// "error: unexpected argument '--resume' found". The real form, CONFIRMED
+// via `codex exec resume --help` against a real binary, is the subcommand
+// `codex exec resume [OPTIONS] [SESSION_ID] [PROMPT]`. Its option set omits
+// --sandbox entirely (replaced there by --dangerously-bypass-approvals-and-
+// sandbox) — a resumed turn reuses the original session's sandbox
+// permissions rather than taking one of its own, so --sandbox is only ever
+// passed on a first turn.
 //
 // One more confirmed, easily-missed detail: codex's own stderr logging
 // (Rust `tracing` output, e.g. "ERROR codex_core::session::session: failed
@@ -130,12 +137,19 @@ func (p *codexProvider) Stream(ctx context.Context, req ChatRequest) (<-chan Del
 	// confirmed against a real codex binary. There is no prompt to answer
 	// non-interactively, so this stays on for every self-executing run —
 	// consistent with the feature's existing fully-unrestricted design.
-	args := []string{"exec", "--json", "--model", p.modelID, "--sandbox", "danger-full-access",
-		"--skip-git-repo-check"}
+	// --resume is CONFIRMED invalid as a flag on `codex exec`. The real form,
+	// confirmed via `codex exec resume --help` against a real binary, is the
+	// subcommand `codex exec resume [OPTIONS] [SESSION_ID] [PROMPT]`.
+	// Notably it has no --sandbox flag at all — a resumed turn reuses the
+	// original session's sandbox permissions (set via --sandbox on the
+	// first turn below) rather than taking one itself.
+	args := []string{"exec"}
 	if id, ok, _ := p.opts.Sessions.GetCLISession(p.opts.ConversationID, p.opts.PersonaID); ok && id != "" {
-		args = append(args, "--resume", id)
+		args = append(args, "resume", "--json", "--model", p.modelID, "--skip-git-repo-check", id, prompt)
+	} else {
+		args = append(args, "--json", "--model", p.modelID, "--sandbox", "danger-full-access",
+			"--skip-git-repo-check", prompt)
 	}
-	args = append(args, prompt)
 	lines, done, err := p.runner.Run(ctx, args, "", p.opts.WorkspaceDir)
 	if err != nil {
 		return nil, err
